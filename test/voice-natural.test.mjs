@@ -66,6 +66,16 @@ test('keeps nothing from a file that failed or is not the expected one, and is n
   assert.equal(await installed(dir, files), true);
 });
 
+test('replaces a file that has the right size and the wrong content', async (t) => {
+  const { dir, asked, run } = await setup(t);
+  await run();
+  const file = path.join(dir, FOLDER, 'onnx/model_quantized.onnx');
+  await fs.writeFile(file, 'WEIGHTS');
+  asked.length = 0;
+  await run();
+  assert.deepEqual([asked.length, await fs.readFile(file, 'utf8')], [1, 'weights']);
+});
+
 test('two runs at once both end with the whole voice', async (t) => {
   const { dir, good, run, left } = await setup(t);
   const slow = async (url) => {

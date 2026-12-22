@@ -1,6 +1,6 @@
 // Fetches one pinned file into the private data folder. Shared by the voice:* scripts.
 import { createHash, randomUUID } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { Readable, Transform } from 'node:stream';
@@ -8,16 +8,24 @@ import { pipeline } from 'node:stream/promises';
 
 const STALE_MS = 10 * 60_000; // a download writes all the time, so a part this old was abandoned
 
+async function sha256Of(file) {
+  const sum = createHash('sha256');
+  await pipeline(createReadStream(file), sum);
+  return sum.digest('hex');
+}
+
 /**
  * Resolves with true once `file` is there from `url`, or false when a whole one already was. The download
  * goes to a file of its own name, and takes the real name only once its checksum is right, so the server
  * never reads half a file or another one. `begin` is called before a download, `progress` at every tenth.
+ * With `verify` a file that is already there must have the right content too, not only the right size.
  */
 export async function download({
   url,
   file,
   bytes,
   sha256,
+  verify = false,
   request = fetch,
   now = Date.now,
   begin = () => {},
@@ -34,7 +42,7 @@ export async function download({
   }
   const there = await fs.stat(file).catch(() => null);
   if (there && !there.isFile()) throw new Error(`${file} is not a file. Remove it, then run this again.`);
-  if (there?.size === bytes) return false;
+  if (there?.size === bytes && (!verify || (await sha256Of(file)) === sha256)) return false;
   begin();
   const part = `${file}.part-${randomUUID()}`;
   try {

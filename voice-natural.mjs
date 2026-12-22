@@ -77,6 +77,7 @@ export async function fetchVoice({
       file: path.join(folder, name),
       bytes,
       sha256,
+      verify: true, // small enough to read again: under a second
       request,
       now,
       begin: () => log(`Downloading ${name} (${bytes < 1e6 ? 'under 1' : Math.round(bytes / 1e6)} MB) to ${folder}`),
