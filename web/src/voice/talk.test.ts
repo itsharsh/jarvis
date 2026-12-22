@@ -1,7 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxMessage, Reply } from '../../../shared/types';
 import type { ListenEvents } from './listen';
-import { createTalk, IDLE_STOP, INTERRUPTED, NO_VOICE, TYPE_INSTEAD, worthSending, type TalkUpdate } from './talk';
+import {
+  createTalk,
+  HEARD_ITSELF,
+  IDLE_STOP,
+  INTERRUPTED,
+  NO_VOICE,
+  TYPE_INSTEAD,
+  worthSending,
+  type TalkUpdate,
+} from './talk';
 import type { VoiceUpdate } from './voice.js';
 
 const reply = (id: string, inReplyTo?: string): Reply => ({
@@ -116,6 +125,89 @@ describe('createTalk', () => {
     expect(t.send).toHaveBeenLastCalledWith({ type: 'message', text: 'Wait, do the other one.' });
     expect(t.said).toEqual(['answer r1']); // it does not start again
     expect(t.last()).toMatchObject({ state: 'thinking', notice: '' });
+  });
+
+  describe('when an interruption may be Jarvis hearing itself', () => {
+    /** Jarvis answers with `text` and something interrupts it; `heard` is what whisper makes of that. */
+    const over = async (t: ReturnType<typeof setup>, text: string, heard: string) => {
+      const id = `m${t.send.mock.calls.length}`;
+      t.talk.replies([{ ...reply(id, id), text }]);
+      t.speak({ state: 'speaking', interruptible: true });
+      await t.say(heard);
+      t.speak({ state: 'idle' });
+    };
+    const begin = async () => {
+      const t = setup();
+      t.talk.toggle();
+      await t.say('First thing.');
+      return t;
+    };
+    const REPORT = 'The daily report is ready and I sent it to the team.';
+
+    it('sends nothing, says so, and stays deaf while it speaks for the rest of the conversation', async () => {
+      const t = await begin();
+      await over(t, REPORT, 'report is ready and I sent it to a team');
+      expect(t.send).toHaveBeenCalledTimes(1);
+      expect(t.last()).toMatchObject({ state: 'listening', words: '', notice: HEARD_ITSELF });
+      expect(HEARD_ITSELF).toMatch(/headphones/);
+      await t.say('Second thing.');
+      expect(t.send).toHaveBeenCalledTimes(2);
+      t.speak({ state: 'speaking', interruptible: true });
+      expect(t.ears.mute).toHaveBeenLastCalledWith(true, false);
+
+      t.talk.stop();
+      t.talk.toggle();
+      t.speak({ state: 'speaking', interruptible: true });
+      expect(t.ears.mute).toHaveBeenLastCalledWith(true, true);
+    });
+
+    it('closes the microphone at once when it already speaks again', async () => {
+      const t = await begin();
+      t.talk.replies([{ ...reply('r1', 'm1'), text: REPORT }]);
+      t.speak({ state: 'speaking', interruptible: true });
+      let finish!: (text: string) => void;
+      t.events().hearing(true);
+      t.events().utterance(new Promise((r) => (finish = r)));
+      t.events().hearing(false);
+      t.speak({ state: 'speaking', interruptible: true }); // the next reply
+      finish(REPORT);
+      await tick();
+      expect(t.ears.mute).toHaveBeenLastCalledWith(true, false);
+    });
+
+    it('does not mistake for it what is said in the silence after a question', async () => {
+      const t = await begin();
+      t.talk.replies([{ ...reply('r1', 'm1'), text: 'All reports or only the daily report?' }]);
+      t.speak({ state: 'speaking', interruptible: true });
+      t.speak({ state: 'idle' });
+      await t.say('Only the daily report.');
+      expect(t.send).toHaveBeenCalledTimes(2);
+    });
+
+    it('sends nothing from a second interruption until a person has got through', async () => {
+      const unclear = 'the daily support was red and I went to the beam'; // half of it is what Jarvis said
+      const t = await begin();
+      await over(t, REPORT, unclear);
+      expect(t.send).toHaveBeenCalledTimes(2); // the doubt is the person's
+      await over(t, 'Nothing like that at all.', 'Something else entirely.');
+      expect(t.send).toHaveBeenCalledTimes(2);
+      expect(t.last().notice).toBe(HEARD_ITSELF);
+
+      const noise = await begin();
+      await over(noise, REPORT, 'Thank you.');
+      noise.talk.replies([{ ...reply('late', 'm1'), text: REPORT }]);
+      noise.speak({ state: 'speaking', interruptible: true });
+      await noise.say('Something else entirely.');
+      expect(noise.send).toHaveBeenCalledTimes(1);
+
+      const person = await begin();
+      await over(person, REPORT, unclear);
+      person.speak({ state: 'idle' });
+      await person.say('Now this.'); // while Jarvis was silent
+      await over(person, REPORT, 'Wait, not that one.');
+      await over(person, REPORT, 'And stop there please.');
+      expect(person.send).toHaveBeenCalledTimes(5);
+    });
   });
 
   it('passes on what the voice has to say about itself, and a change of voice', () => {
