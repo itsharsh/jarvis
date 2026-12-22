@@ -12,12 +12,19 @@ export const isAbout = (message: InboxMessage, subject: Subject): boolean =>
 /** The answer already sent to a question: the server's, or else the newest one this page can see. */
 export function decisionOn({ sent }: Snapshot, subject: Subject, { id, answer }: Question): Question['answer'] {
   if (answer) return answer;
-  return id ? sent.findLast((m) => m.type === 'decision' && m.questionId === id && isAbout(m, subject)) : undefined;
+  if (!id) return undefined;
+  const last = sent.findLast((m) => m.type === 'decision' && m.questionId === id && isAbout(m, subject));
+  return last?.maybe ? undefined : last; // "not sure" answers nothing
 }
 
-export function answerText({ optionId, text }: Pick<InboxMessage, 'optionId' | 'text'>, question?: Question): string {
-  const option = question?.options?.find((o) => o.id === optionId)?.label ?? optionId;
-  return [option, text].filter(Boolean).join(' ');
+export function answerText(
+  { optionId, optionIds, maybe, text }: Pick<InboxMessage, 'optionId' | 'optionIds' | 'maybe' | 'text'>,
+  question?: Question,
+): string {
+  const label = (id: string) => question?.options?.find((o) => o.id === id)?.label ?? id;
+  const ids = optionIds ?? (optionId ? [optionId] : []);
+  const chosen = maybe ? 'Not sure yet, tell me more.' : ids.map(label).join(', ');
+  return [chosen, text].filter(Boolean).join(' ');
 }
 
 export function time(at: string): string {

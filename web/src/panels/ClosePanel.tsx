@@ -32,7 +32,9 @@ export function chosen({ decision, options }: ClosingItem): string {
       ? 'Move to a ticket or the Action board'
       : decision.choice === DROP
         ? 'Drop it'
-        : (options?.find((o) => o.id === decision.optionId)?.label ?? decision.optionId ?? '');
+        : (decision.optionIds ?? [decision.optionId ?? ''])
+            .map((id) => options?.find((o) => o.id === id)?.label ?? id)
+            .join(', ');
   return [label, decision.note].filter(Boolean).join(' · ');
 }
 

@@ -28,6 +28,9 @@ export interface HeaderProps {
   onHidden(): void;
   onNeeds(): void;
   onBackground(): void;
+  /** Cards waiting in the deck. */
+  decisions?: number;
+  onDecisions?(): void;
   refresh: Refresh;
 }
 
@@ -64,6 +67,7 @@ function boardWords({ boardAt, boardStale, refresh }: Snapshot, now: number): st
 
 export function Header(props: HeaderProps) {
   const { snapshot, connected, voice, open, onConversation, onHidden, onNeeds, onBackground, refresh } = props;
+  const { decisions = 0, onDecisions } = props;
   const now = useNow(20_000);
   const tip = useTip();
   const name = snapshot?.nodes.find((n) => n.kind === 'hub')?.label ?? 'Jarvis';
@@ -120,6 +124,17 @@ export function Header(props: HeaderProps) {
       </div>
       <div className="top__icons">
         {unread && <BarIcon id="unread" icon="unread" lines={[unread]} mark="!" tip={tip} />}
+        {decisions > 0 && (
+          <BarIcon
+            id="decisions"
+            icon="deck"
+            lines={[`Quick decisions ${decisions}`]}
+            count={decisions}
+            popup="dialog"
+            tip={tip}
+            onPress={onDecisions}
+          />
+        )}
         {snapshot && summary && (
           <>
             <BarIcon
