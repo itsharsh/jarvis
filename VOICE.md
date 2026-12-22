@@ -7,7 +7,7 @@ Speech is turned into text on this computer, so it needs two things that Jarvis 
 1. `brew install whisper-cpp` (macOS): the programs.
 2. `npm run voice:model`: the speech model, one download of about 570 MB from whisper.cpp's own page on Hugging Face, checked against a fixed checksum, kept in the data folder under `models/`.
 
-For a natural voice that you can interrupt by speaking, there is one optional step: `npm run voice:natural`. It fetches the Kokoro model and one voice, about 93 MB, from a fixed version on Hugging Face into `models/kokoro/`, each file checked the same way. Without it the browser's own voice is used. These two commands are the only things here that download anything; the page itself asks only this server.
+For a natural voice that you can interrupt by speaking, there is one optional step: `npm run voice:natural`. It fetches the Kokoro model and one voice, about 93 MB, from a fixed version on Hugging Face into `models/kokoro/`, each file checked the same way. Without it the browser's own voice is used. Run again, it replaces a file whose content is wrong. After `npm install` these two commands are the only things that download anything, and the page itself asks only this server. During the install, `onnxruntime-node` (which `@huggingface/transformers` brings and nothing here uses) has a script that fetches GPU files on 64-bit Linux; `ignore-scripts=true` in `.npmrc` keeps npm from running it. Another package manager may not read that setting the same way.
 
 Until both are there, a click on Jarvis says which one is missing and what to run, and stops; typing in Conversation always works. The same goes for a microphone that is blocked, missing or not offered by the browser: the page says why and what to do. It needs a browser with a microphone for this page: Chrome, Edge or Safari on this computer. An app's built-in browser may refuse the microphone; open the page in Chrome then.
 
@@ -26,9 +26,10 @@ speech at once. After 2 minutes of silence it stops by itself (10 minutes if a r
 - Words and state show under the map and on the orb: listening, hearing you, thinking, speaking.
 
 With the natural voice installed, replies are read by Kokoro in the page. The "Natural voice" box by the talk bar turns
-it off, and the browser remembers that. The voice is British: Kokoro has no Indian English one. If a sentence has not
-started 5 s after it was due, loading included, or Kokoro fails, the system voice reads on from that sentence and the
-page says so; the next conversation tries again.
+it off, and the browser remembers that. The voice is British: Kokoro has no Indian English one. Replies are
+given to it in pieces of at most 60 characters. If loading takes over 8 s, or making a piece that is due takes over 8 s
+from when it was begun, or Kokoro fails, the system voice reads on from that piece and the page says so; the next
+conversation tries again.
 
 The system voice is the browser's, about 60 words at a time, only with voices that run on this computer (en-IN, then
 en-GB, then any English); with none, and no natural voice, replies are only shown. Code, tables, URLs, paths and hashes are left out, and a reply that
@@ -41,7 +42,8 @@ dictation, below.
 ### Telling speech from noise
 
 Silero VAD judges every 32 ms of sound: speech starts at a chance of 0.5 and goes on down to 0.35. The text is fetched
-after 0.3 s of silence and sent after 0.8 s. If the detector cannot load or falls about 3 s behind, loudness decides
+after 0.3 s of silence and sent after 0.8 s. The sound is kept from the first voiced frame that no such pause has
+followed, so a short first word is not lost. If the detector cannot load or falls about 3 s behind, loudness decides
 instead, with a pause of 1.1 s, and the page says so.
 
 ### Interrupting
@@ -52,13 +54,28 @@ interrupted and listens; what you said is the next message. A knock or a cough i
 
 With the system voice, or without the detector, the mic is ignored until Jarvis has finished.
 
+The browser takes the natural voice out of what the mic hears, but not always completely. So that Jarvis does not
+answer itself, what interrupted it is compared with the last three things it said, in lower case and without
+punctuation. The measure is the share of the words heard that it said in the same order, within one stretch at most two
+words longer (`echo.ts`):
+
+- **60% or more: it heard itself.** Nothing is sent, the page says so and advises headphones, and for the rest of the
+  conversation the mic is ignored while Jarvis speaks, as with the system voice.
+- **From 50% to 60%: unclear.** It is sent, but the next interruption sends nothing and closes the mic in the same way,
+  unless you said something while Jarvis was silent in between. An interruption without usable words counts as unclear.
+- **Below 50%: someone else.** It is sent.
+
+What this cannot do: an echo that whisper turns into quite different words passes for a person and is sent. If you
+interrupt with Jarvis's own words, or with one word it just used ("stop"), Jarvis stops but does not get the message;
+say it again. Speech is only ever a `message`, so in no case is anything approved.
+
 - **Assumption:** the browser cannot take the system voice out of what the mic hears, because it is not played by the
   page. To confirm it, let the system voice read a long reply through the speakers while recording the mic with echo
   cancellation on, and listen for the voice in the recording.
 - **Assumption:** the browser does take the natural voice out well enough, in a real room, that Jarvis does not stop
   itself. Tests without speakers cannot show this. To confirm it, turn the volume up, ask for a long reply and stay
   silent: it must read to the end. Then speak over it: it must stop. If it stops by itself, use headphones or turn the
-  natural voice off.
+  natural voice off. The comparison above is for when this does not hold.
 
 ### What the page is allowed to do for this
 
@@ -183,6 +200,16 @@ take much longer: 3.2 s and 16.4 s were seen, one each.
 The natural voice, four threads, load average 20 to 54: a reply is heard 4.0 s after it arrives (median of 5), and
 a second of speech takes 1.1 s to make (0.95 to 1.2). Above 1.0 there are gaps between sentences. On a quieter computer
 it is faster; with one thread it took about 2 s for each second.
+
+Time to make one piece, four of each size, load average 17 to 24:
+
+| Characters | Speech | To make      |
+| ---------- | ------ | ------------ |
+| 47         | 3.6 s  | 3.2 to 4.1 s |
+| 58         | 4.1 s  | 3.6 to 4.9 s |
+| 79         | 5.2 s  | 4.6 to 6.5 s |
+
+Hence at most 60 characters, and a limit of 8 s.
 
 With the choice off, audio exists only as a private (0600) temp file in the data folder while it is transcribed.
 Neither audio nor text is logged. Product and ticket names from `work.json` are passed to whisper as hints.
