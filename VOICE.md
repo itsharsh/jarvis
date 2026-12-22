@@ -31,7 +31,7 @@ Files in `~/.jarvis` (`data` in the settings moves it), folder 0700, files 0600,
 | `outbox.jsonl` | Jarvis     | replies                                        |
 | `items.json`   | Jarvis     | each item's question, options, draft and state |
 
-Inbox types: `message`, `decision` (an answer), `approve`, `start`, `done`. A line can carry `itemId` or `ticketKey`, `questionId`, `optionId`, `action`, `draftId`, `agentId` and `text`. A `decision` can instead carry `optionIds` (several, for a `multi` question) or `maybe: true` (not sure, tell me more: file the question again with different words), and `rev`, the wording it answered.
+Inbox types: `message`, `decision` (an answer), `approve`, `start`, `done`. A line can carry `itemId` or `ticketKey`, `questionId`, `optionId`, `action`, `draftId`, `agentId` and `text`. A `decision` can instead carry `optionIds` (several, for a `multi` question) or `maybe: true` (not sure, tell me more: file the question again with different words), and `rev`, the wording it answered. An `approve` for a [`docupdate` question](README.md#text-for-a-page-elsewhere) also carries `questionId`, `rev`, `target` (the address of the page) and optionally `place`: publish exactly its `text` on that page, and nothing else.
 
 `items.json` is keyed by item id or ticket key:
 

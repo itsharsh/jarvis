@@ -2,8 +2,8 @@
 import type { Question, Snapshot } from '../../shared/types';
 import type { Card, DeckAnswer } from './deck';
 import { marks, today } from './graph/importance';
-import { dispatch, type Entry } from './panels/store';
-import { decisionOn, type Subject } from './panels/text';
+import { dispatchOrThrow, type Entry } from './panels/store';
+import { decisionOn, isDoc, type DocQuestion, type Subject } from './panels/text';
 import type { Send } from './panels/types';
 
 export interface JarvisCard extends Card {
@@ -11,6 +11,8 @@ export interface JarvisCard extends Card {
   slot: string;
   questionId?: string;
   itemId: string;
+  /** The question itself, as it was when the card was dealt: only for a text to publish. */
+  doc?: DocQuestion;
 }
 
 /** An answer this page sent counts at once, unless the question has been reworded since. */
@@ -33,11 +35,12 @@ export function deckCards(snapshot: Snapshot, entries: readonly Entry[], now = t
       return {
         id: slot,
         version: q.rev,
-        kind: q.kind ?? 'choice',
+        kind: isDoc(q) ? 'custom' : (q.kind ?? 'choice'),
         question: q.question,
         about: node.label,
         context: q.context,
-        options: q.options,
+        // The buttons of a text to publish are its own, so that no number key can approve it.
+        ...(isDoc(q) ? { doc: q } : { options: q.options }),
         unblocks: q.unblocks,
         rank: order.get(node.id)?.order,
         subject,
@@ -50,10 +53,9 @@ export function deckCards(snapshot: Snapshot, entries: readonly Entry[], now = t
 }
 
 /** Sends a card's answer the way the panels do. It is only ever a `decision`, never an approval. */
-export async function answerCard(card: JarvisCard, answer: DeckAnswer, send: Send): Promise<void> {
+export function answerCard(card: JarvisCard, answer: DeckAnswer, send: Send): Promise<void> {
   const { optionId, optionIds, maybe, text } = answer;
-  let failure: unknown;
-  await dispatch({
+  return dispatchOrThrow({
     key: `answer:${card.slot}`,
     message: {
       type: 'decision',
@@ -65,11 +67,6 @@ export async function answerCard(card: JarvisCard, answer: DeckAnswer, send: Sen
       ...(maybe && { maybe }),
       ...(text && { text }),
     },
-    send: (message) =>
-      send(message).catch((error: unknown) => {
-        failure = error;
-        throw error;
-      }),
+    send,
   });
-  if (failure !== undefined) throw failure;
 }

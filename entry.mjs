@@ -2,14 +2,22 @@
 const TYPES = ['message', 'decision', 'approve', 'start', 'done', 'move', 'drop', 'review', 'close'];
 const LINES = ['optionId', 'questionId', 'action']; // one line of plain text
 const IDS = ['itemId', 'ticketKey', 'agentId', 'sessionId', 'draftId', ...LINES];
-const FIELDS = ['type', ...IDS, 'optionIds', 'maybe', 'rev', 'text', 'anyway'];
+const FIELDS = ['type', ...IDS, 'optionIds', 'maybe', 'rev', 'target', 'place', 'text', 'anyway'];
 export const ID = /^[\w.:-]{1,64}$/;
 export const LINE = /^\P{Cc}{1,300}$/u; // an option or question written as plain text is its own id
 export const MAX_TEXT = 4000; // the page says so too: web/src/panels/text.ts
-export const KINDS = ['choice', 'yesno', 'yesnomaybe', 'multi'];
+export const KINDS = ['choice', 'yesno', 'yesnomaybe', 'multi', 'docupdate'];
+/** What a document update can be answered with. Only `publish` allows anything, and it is sent as an approval. */
+export const DOC_ACTIONS = {
+  publish: 'Publish this text',
+  covered: 'Already covered',
+  keep: 'Keep as is',
+  skip: "Don't update", // final: only a new question asks again
+};
 const MAX_OPTIONS = 12; // of a multi question
 const MAX_OPTION_ID = 80; // so that every one of them fits in one answer
 const MAX_DETAIL = 600;
+const MAX_TITLE = 200; // the title is part of the action, which is one line
 
 export class InputError extends Error {}
 export const need = (ok, message) => {
@@ -18,6 +26,35 @@ export const need = (ok, message) => {
 
 const isLine = (v, max = 300) => typeof v === 'string' && LINE.test(v) && v.trim() !== '' && v.length <= max;
 const short = (v, max) => v === undefined || (typeof v === 'string' && v.length <= max);
+
+/**
+ * An address a page can link to. Kept short and plain, so that a full approval fits in one request. No `@` in
+ * front of the path: what comes before it is a password, or made to look like the host.
+ */
+const isWebUrl = (v) =>
+  typeof v === 'string' &&
+  /^(?=[\x21-\x7e]+$)https?:\/\/[^/?#\\@]+([/?#].*)?$/i.test(v) &&
+  v.length <= 1000 &&
+  URL.canParse(v);
+
+/** The text proposed for a page elsewhere, and which answers it offers. */
+function checkDocUpdate({ target, current, proposed, note, place, actions, options }) {
+  need(isLine(target?.title, MAX_TITLE), `target.title is one line, up to ${MAX_TITLE} characters`);
+  need(isWebUrl(target.url), 'target.url is an http or https address, up to 1000 plain characters');
+  need(short(proposed, MAX_TEXT) && proposed?.trim(), `proposed is text, up to ${MAX_TEXT} characters`);
+  need(short(current, MAX_TEXT), `current is text, up to ${MAX_TEXT} characters`);
+  need(short(note, MAX_TEXT), `note is text, up to ${MAX_TEXT} characters`);
+  need(place === undefined || isLine(place), 'place is one line, up to 300 characters');
+  need(options === undefined, 'a docupdate question takes actions, not options');
+  need(
+    actions === undefined ||
+      (Array.isArray(actions) &&
+        actions.length > 0 &&
+        new Set(actions).size === actions.length &&
+        actions.every((a) => typeof a === 'string' && Object.hasOwn(DOC_ACTIONS, a))),
+    `actions is a list of: ${Object.keys(DOC_ACTIONS).join(', ')}`,
+  );
+}
 
 /** The options of a question with a kind. */
 function checkOptions({ kind, options }) {
@@ -54,7 +91,8 @@ export function checkQuestion(q) {
   if (kind === 'choice') return;
   need(isLine(question), `a ${kind} question is one line, up to 300 characters`);
   need(short(context, MAX_TEXT), `context is text, up to ${MAX_TEXT} characters`);
-  checkOptions(q);
+  if (kind === 'docupdate') checkDocUpdate(q);
+  else checkOptions(q);
 }
 
 /** Checks a page entry and returns only the allowed fields. */
@@ -71,7 +109,7 @@ export function validate(entry) {
     need(entry[k] === undefined || (typeof entry[k] === 'string' && rule.test(entry[k])), `bad ${k}`);
   }
   need(text === undefined || (typeof text === 'string' && text.length <= MAX_TEXT), 'bad text');
-  const { optionIds, maybe, rev, questionId } = entry;
+  const { optionIds, maybe, rev, questionId, target, place } = entry;
   need(
     optionIds === undefined ||
       (Array.isArray(optionIds) &&
@@ -92,6 +130,10 @@ export function validate(entry) {
   // "Not sure" has to say which wording it was about, so that a new one asks again.
   need(!maybe || (questionId && rev), 'maybe needs questionId and rev');
   const said = Boolean(text?.trim());
+  // Publishing names the page, and says which card and words were on screen.
+  need(target === undefined || isWebUrl(target), 'bad target');
+  need(place === undefined || (target && isLine(place)), 'bad place');
+  need(!target || (type === 'approve' && questionId && rev && said), 'a target needs an approval with its question');
   if (type === 'message') need(said, 'a message needs text');
   const about = itemId || ticketKey;
   if (type === 'decision')

@@ -12,7 +12,7 @@ import { parseBoard, parseFollowups, parseSessions, parseWork } from './data.mjs
 import { createDictation } from './dictate.mjs';
 import { createRefresh } from './refresh.mjs';
 import { createScanner } from './scan.mjs';
-import { approves, refuseAnswer } from './snapshot.mjs';
+import { approves, refuseAnswer, refusePublish } from './snapshot.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -94,14 +94,19 @@ export function createConsole({
       if (acted) return 'this answer has already been acted on';
     }
     if (type === 'decision') {
-      const { items } = await channel.read();
+      const { items, answers } = await channel.read();
       const settling = shown?.closing?.some((s) => !s.closed && s.items.some((i) => i.itemId === itemId));
       if (entry.maybe && settling) return 'settle this in its session';
-      return refuseAnswer(items, entry);
+      return refuseAnswer(items, entry, answers);
     }
     if (type !== 'start' && type !== 'approve') return undefined;
     if (!shown) return 'still reading; try again in a moment';
     if (type === 'start') return refuseStart(entry);
+    if (entry.target) {
+      // Read now, not from the last snapshot: the text may just have changed.
+      const { items, answers } = await channel.read();
+      return refusePublish(items, answers, entry);
+    }
     const id = itemId ?? ticketKey;
     const asked = shown.prepared.find((p) => p.itemId === id);
     if (asked?.action !== action) return 'this is no longer what Jarvis asks to do; check it again';
