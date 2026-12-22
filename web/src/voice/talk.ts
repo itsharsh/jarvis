@@ -10,7 +10,7 @@ const IDLE_MS = 120_000;
 const WAIT_MS = 600_000; // the longest it stays on for a reply that has not come
 export const IDLE_STOP = 'Stopped after 2 minutes of silence. Click Jarvis to talk again.';
 export const TYPE_INSTEAD = 'Open Conversation to type instead.';
-export const INTERRUPTED = 'You spoke, so Jarvis stopped. The whole reply is on screen.';
+export const INTERRUPTED = 'You spoke, so Jarvis stopped. The whole reply is in Conversation.';
 export const HEARD_ITSELF =
   'That was probably Jarvis hearing itself, so nothing was sent. If it was you, say it again. Until you start a new conversation, click Jarvis to interrupt; headphones prevent this.';
 export const NO_VOICE = 'No on-device voice here, so replies are only shown.';

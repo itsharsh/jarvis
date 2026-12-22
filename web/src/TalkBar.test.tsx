@@ -3,12 +3,27 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNaturalVoice } from './hooks/useNaturalVoice';
 import { TalkBar } from './TalkBar';
-import type { TalkState } from './voice/talk';
+import { INTERRUPTED, type TalkState } from './voice/talk';
 
 const bar = (state: TalkState, natural?: { on: boolean; set: (on: boolean) => void }) => (
   <TalkBar state={state} words="" reply="" other="" notice="Note" natural={natural} />
 );
 const box = () => screen.queryByRole('checkbox', { name: 'Natural voice' });
+
+describe('the notice', () => {
+  it('is outside the part that is cut off when a reply is long', () => {
+    const { container } = render(
+      <TalkBar state="hearing" words="Words" reply="Long reply" other="Another" notice="Note" />,
+    );
+    const cut = container.querySelector('.talk__text');
+    expect(cut?.textContent).toBe('You: WordsJarvis: Long replyNew from Jarvis: Another');
+    expect(cut?.contains(screen.getByText('Note'))).toBe(false);
+  });
+
+  it('says where the whole reply is', () => {
+    expect(INTERRUPTED).toContain('The whole reply is in Conversation.');
+  });
+});
 
 describe('the choice of voice', () => {
   it('is offered during a conversation, only when there is a natural voice, and works by keyboard', async () => {

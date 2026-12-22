@@ -23,12 +23,14 @@ export function TalkBar({ state, words, reply, other, notice, natural }: TalkUpd
           Natural voice
         </label>
       )}
-      {words && <p className="talk__words">You: {words}</p>}
-      {reply && <p className="talk__reply">Jarvis: {reply}</p>}
-      {other && <p className="talk__reply">New from Jarvis: {other}</p>}
       <p role="status" className="talk__notice">
         {notice}
       </p>
+      <div className="talk__text">
+        {words && <p className="talk__words">You: {words}</p>}
+        {reply && <p className="talk__reply">Jarvis: {reply}</p>}
+        {other && <p className="talk__reply">New from Jarvis: {other}</p>}
+      </div>
     </div>
   );
 }
