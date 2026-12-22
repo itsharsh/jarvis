@@ -11,11 +11,15 @@ export const filedFor = (v) => [v].flat().filter((d) => d && typeof d === 'objec
 function answer(line, asked) {
   const choice = CHOICES[line.type];
   if (choice !== 'option') return { choice, note: text(line.text), at: line.at };
+  if (line.maybe) return undefined; // "not sure" decides nothing
   // A line that names no question can only be trusted when there is just one.
   const question = line.questionId ? asked.find((q) => q.id === line.questionId) : asked.length < 2 && asked[0];
   if (!question) return undefined;
-  if (line.optionId ? !question.options?.some((o) => o.id === line.optionId) : !text(line.text)) return undefined;
-  return { choice, questionId: question.id, optionId: line.optionId, note: text(line.text), at: line.at };
+  const picked = line.optionIds ?? (line.optionId ? [line.optionId] : []);
+  if (picked.length ? !picked.every((id) => question.options?.some((o) => o.id === id)) : !text(line.text))
+    return undefined;
+  const { optionId, optionIds, at } = line;
+  return only({ choice, questionId: question.id, optionId, optionIds, note: text(line.text), at });
 }
 
 /**
@@ -46,7 +50,7 @@ function settle(asked, filed, lines) {
 
 /** Where a session stands once the page's lines are counted with what is filed. */
 function standing(session, items, answers) {
-  const mine = answers.filter((a) => CHOICES[a.type] && session.itemIds.includes(a.itemId));
+  const mine = answers.filter((a) => CHOICES[a.type] && !a.maybe && session.itemIds.includes(a.itemId));
   const asks = answers.filter((a) => a.sessionId === session.id);
   const changed = Math.max(0, ...mine.map((a) => a.at));
   const undecided = items.some((i) => !i.decision);
@@ -82,7 +86,10 @@ export function closingSessions({ sessions, questions, answers = [], items = {},
           questionId: question?.id,
           question: question?.question,
           context: question?.context,
-          options: question?.options,
+          kind: question?.kind === 'multi' ? 'multi' : undefined,
+          // A session is decided here and now, so "not sure" is not offered in it.
+          options:
+            question?.kind === 'yesnomaybe' ? question.options.filter((o) => o.id !== 'maybe') : question?.options,
           action: text(items[itemId]?.action),
           decision,
         }),

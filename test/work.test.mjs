@@ -349,6 +349,12 @@ test('snapshot: agents of another session cannot be messaged from here', () => {
   assert.equal(node(shot([other]), 'a:other:x').agentId, undefined);
 });
 
+/** Without the wording stamp, which test/deck.test.mjs covers. */
+const unstamped = (entry) => ({
+  ...entry,
+  questions: entry.questions.map(({ rev, ...q }) => (assert.match(rev, /^[0-9a-f]{16}$/), q)),
+});
+
 test('snapshot: prepared questions, conversation and item states', () => {
   const s = shot([], {
     items: {
@@ -363,7 +369,7 @@ test('snapshot: prepared questions, conversation and item states', () => {
       { id: '4', at: NOW, from: 'user', type: 'start', ticketKey: 'AB-7' },
     ],
   });
-  assert.deepEqual(s.prepared[0], {
+  assert.deepEqual(unstamped(s.prepared[0]), {
     itemId: 'A1',
     questions: [
       {
@@ -424,7 +430,7 @@ test('snapshot: several questions and one approval for a ticket, with its spend'
     spend: { today: 60, agents: [{ titles: ['AB-7 build'], usd: 53.456, today: 50.004 }] },
     limits: { dayLimit: 50, ticketLimit: 25 },
   });
-  assert.deepEqual(s.prepared, [
+  assert.deepEqual(s.prepared.map(unstamped), [
     {
       itemId: 'AB-7',
       questions: [

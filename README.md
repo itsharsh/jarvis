@@ -181,6 +181,60 @@ The map shows the tickets that are in progress or in the current sprint; the res
 
 **Background** in the top bar lists what runs behind the map: sessions in the `background` folders, and the commands, servers and watchers that sessions started. It warns when one failed in the last hour, or when a `background` folder has had no session for 5 minutes. The hub session and agents always stay on the map.
 
+## Quick decisions
+
+The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and the whole draft, with their own approval button after it, and that approval is refused if the question, action or draft has changed since it was shown. The card on screen stays until it is answered or skipped; if it is reworded or withdrawn meanwhile, the deck says so before moving on.
+
+A question filed with `node channel.mjs ask ID` takes two optional fields: `unblocks` (`true` when agent work waits for it) and `kind`:
+
+| `kind`       | Options                                                    | Answer sent in the `decision` message |
+| ------------ | ---------------------------------------------------------- | ------------------------------------- |
+| `choice`     | yours, or none (the default)                               | `optionId` and/or `text`              |
+| `yesno`      | built in; `{ "id": "yes", "detail": "…" }` adds a line     | `optionId`: `yes` or `no`             |
+| `yesnomaybe` | the same, with `maybe`                                     | `optionId`, or `maybe: true`          |
+| `multi`      | yours, 2 to 12, ids up to 80 characters, details up to 600 | `optionIds`                           |
+
+```json
+{ "questions": [{ "id": "paint", "question": "Paint the gate?", "kind": "yesno", "unblocks": true }] }
+```
+
+`maybe` means "tell me more": it is never consent, and the question stays open, out of the deck, until it is filed again with different words. Each answer carries `rev`, the stamp of the wording it answers; the server refuses one that no longer matches.
+
+### Using the deck elsewhere
+
+`web/src/deck` is self-contained: it needs React and nothing from the rest of the app. Import from `deck/index.ts`.
+
+| Prop          | Meaning                                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------------------------- |
+| `cards`       | the open cards: `id`, `kind`, `question`, and optionally `version`, `about`, `context`, `options`, `unblocks`, `rank` |
+| `onAnswer`    | `(card, answer) => Promise<void>`; reject to keep the card and show why                                               |
+| `onClose`     | the deck was closed; stop rendering it                                                                                |
+| `renderExtra` | optional: anything else to show on a card                                                                             |
+| `title`       | optional heading, "Quick decisions" by default                                                                        |
+| `maxNote`     | optional longest note, 4000 by default                                                                                |
+
+A card that has just appeared ignores clicks and answer keys for `SETTLE_MS` (600 ms), as do the second click of a double click, a held key and a press that began on the card before; this covers whatever `renderExtra` shows too.
+
+It brings its own layout (`deck.css`) and takes its looks from the host's `modal`, `button`, `options`, `option`, `badge`, `composer__box` and `callout` classes and CSS variables. For `yesno` and `yesnomaybe` cards the host passes the options, with the ids `yes`, `no` and `maybe`.
+
+```tsx
+import { Deck, type Card } from './deck';
+
+const cards: Card[] = [
+  {
+    id: 'paint',
+    kind: 'multi',
+    question: 'Which colours?',
+    options: [
+      { id: 'red', label: 'Red' },
+      { id: 'blue', label: 'Blue' },
+    ],
+  },
+];
+
+<Deck cards={cards} onAnswer={(card, answer) => save(card.id, answer)} onClose={close} />;
+```
+
 ## Spend
 
 The cost icon in the top bar gives today's spend on tickets, and each ticket its own, next to the limits; Start is refused once one is reached. The rest of the day's spend is shown as not counted and blocks nothing. Running agents are not stopped.
@@ -237,6 +291,7 @@ Only `POST /inbox` (your messages, answers and approvals) and `POST /dictate` (s
 | `*.mjs`                          | the server: scanning, data files, inbox, dictation |
 | `shared/types.ts`                | the shape of the data the page receives            |
 | `web/src/graph`                  | the 3D map; `scene.ts` is pure and tested          |
+| `web/src/deck`                   | the reusable card deck                             |
 | `web/src/panels`                 | item, ticket, agent and conversation panels        |
 | `web/src/theme`                  | design tokens; the rules are in `DESIGN.md`        |
 | `web/src/hooks`, `web/src/voice` | live stream, speech, microphone                    |

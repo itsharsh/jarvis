@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { config, HOSTS } from './config.mjs';
-import { ID, InputError, LINE, MAX_TEXT, need, validate } from './entry.mjs';
+import { ID, InputError, KINDS, LINE, MAX_TEXT, checkQuestion, need, validate } from './entry.mjs';
 
 /** Lines that settle an item or an old session; all are kept, however many messages followed. */
 const ANSWERS = ['decision', 'approve', 'done', 'move', 'drop', 'review', 'close'];
@@ -14,7 +14,7 @@ const MAX_BODY = 16 * 1024;
 const MAX_MESSAGES = 50;
 const TAIL = 2 * 1024 * 1024;
 
-export { InputError, validate };
+export { InputError, KINDS, validate };
 
 // The folder holds private text, so it must never sit where it could be committed.
 async function refuseRepo(dir) {
@@ -144,6 +144,8 @@ export function createChannel({ dir = config.data, now = Date.now, newId = rando
         !draft || draft.trim().length <= MAX_TEXT,
         `the draft has ${draft?.trim().length} characters; an approval can carry ${MAX_TEXT} at most, so shorten it`,
       );
+      need(entry.questions === undefined || Array.isArray(entry.questions), 'questions must be a list');
+      for (const q of [entry, ...(entry.questions ?? [])]) checkQuestion(q);
       await ensure();
       const raw = await fs.readFile(file('items.json'), 'utf8').catch((e) => {
         if (e.code === 'ENOENT') return '{}';

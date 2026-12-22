@@ -191,7 +191,7 @@
     font-size: 10px;
   }
 
-  .top .bar-icon__count,
+  .top .bar-icon:not([data-tip='decisions']) .bar-icon__count,
   .top__more {
     display: none;
   }

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { TreeNode } from '../../shared/types';
 import './app.css';
 import { Credit } from './Credit';
+import { deckCards } from './deckCards';
 import { Graph } from './graph/Graph';
 import { Header } from './Header';
 import { useConsoleStream } from './hooks/useConsoleStream';
@@ -18,6 +19,8 @@ import { DetailPanel } from './panels/DetailPanel';
 import { HiddenPanel } from './panels/HiddenPanel';
 import { NeedsPanel } from './panels/NeedsPanel';
 import { PageState } from './panels/PageState';
+import { useEntries } from './panels/store';
+import { QuickDecisions } from './QuickDecisions';
 import { TalkBar } from './TalkBar';
 
 const TALK = '#conversation';
@@ -47,6 +50,9 @@ export function App() {
   const mic = useMic(token);
   const [open, show] = useOpen();
   const [background, setBackground] = useState(false);
+  const [deciding, setDeciding] = useState(false);
+  const entries = useEntries();
+  const cards = snapshot ? deckCards(snapshot, entries) : [];
   const [side, setSide] = useState<'left' | 'right'>('right');
 
   const talking = open === TALK;
@@ -94,6 +100,8 @@ export function App() {
           onHidden={() => show(listing ? null : HIDDEN)}
           onNeeds={() => show(needing ? null : NEEDS)}
           onBackground={() => setBackground(true)}
+          decisions={cards.length}
+          onDecisions={() => setDeciding(true)}
           refresh={refresh}
           onConversation={() => show(talking ? null : TALK)}
         />
@@ -145,6 +153,9 @@ export function App() {
             )}
           </AnimatePresence>
         </main>
+        {snapshot && deciding && (
+          <QuickDecisions cards={cards} snapshot={snapshot} send={send} onClose={() => setDeciding(false)} />
+        )}
         {snapshot && background && <BackgroundDialog work={snapshot.background} onClose={() => setBackground(false)} />}
         <Credit />
       </div>
