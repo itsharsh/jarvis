@@ -9,6 +9,7 @@ const IDLE_MS = 120_000;
 const WAIT_MS = 600_000; // the longest it stays on for a reply that has not come
 export const IDLE_STOP = 'Stopped after 2 minutes of silence. Click Jarvis to talk again.';
 export const TYPE_INSTEAD = 'Open Conversation to type instead.';
+export const INTERRUPTED = 'You spoke, so Jarvis stopped. The whole reply is on screen.';
 export const NO_VOICE = 'No on-device voice here, so replies are only shown.';
 
 /** What whisper makes up from noise. Compared without punctuation or capitals. */
@@ -68,6 +69,8 @@ export interface Talk {
   stop(notice?: string): void;
   /** Every reply in the latest snapshot. Only answers to this conversation are spoken. */
   replies(all: readonly Reply[]): void;
+  /** The person picked another voice. */
+  chooseVoice(): void;
 }
 
 export function createTalk({ voice, listener, send, about, onState, keys = globalThis.document }: TalkOptions): Talk {
@@ -205,7 +208,8 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
       voice: voice((update) => {
         if (run !== mine) return;
         mine.speaking = update.state === 'speaking';
-        mine.ears.mute(mine.speaking);
+        mine.ears.mute(mine.speaking, update.interruptible);
+        if (update.notice) mine.notice = update.notice;
         if (update.state === 'unavailable') mine.notice = NO_VOICE;
         report(mine);
       }),
@@ -216,6 +220,10 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
           if (on) {
             mine.words = '';
             rest(mine);
+            if (mine.speaking) {
+              mine.notice = INTERRUPTED;
+              mine.voice.hush();
+            }
           }
           report(mine);
           if (!on) queueMicrotask(() => run === mine && speak(mine)); // after the utterance is handed over
@@ -264,5 +272,6 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
       seen = all;
       if (run) answers(run);
     },
+    chooseVoice: () => run?.voice.choose(),
   };
 }

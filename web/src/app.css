@@ -233,6 +233,7 @@
   overflow: hidden;
   text-align: center;
   pointer-events: none;
+  z-index: 3; /* over the map's nodes, or the choice of voice cannot be clicked */
 }
 
 /* Only a notice is left, saying why it stopped and what to do: never cut it off. */
@@ -244,6 +245,14 @@
 }
 .talk__state {
   font-weight: 600;
+}
+.talk__voice {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--size-sm);
+  pointer-events: auto;
 }
 .talk__words {
   font-size: 1.1rem;

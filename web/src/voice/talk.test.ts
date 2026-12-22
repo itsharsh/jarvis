@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxMessage, Reply } from '../../../shared/types';
 import type { ListenEvents } from './listen';
-import { createTalk, IDLE_STOP, NO_VOICE, TYPE_INSTEAD, worthSending, type TalkUpdate } from './talk';
+import { createTalk, IDLE_STOP, INTERRUPTED, NO_VOICE, TYPE_INSTEAD, worthSending, type TalkUpdate } from './talk';
 import type { VoiceUpdate } from './voice.js';
 
 const reply = (id: string, inReplyTo?: string): Reply => ({
@@ -16,7 +16,14 @@ function setup(about?: () => Pick<InboxMessage, 'itemId'>) {
   let events!: ListenEvents;
   let speak!: (update: VoiceUpdate) => void;
   const said: string[] = [];
-  const voice = { on: true, start: vi.fn(), stop: vi.fn(), say: vi.fn((text: string) => said.push(text)) };
+  const voice = {
+    on: true,
+    start: vi.fn(),
+    stop: vi.fn(),
+    hush: vi.fn(),
+    choose: vi.fn(),
+    say: vi.fn((text: string) => said.push(text)),
+  };
   const ears = { start: vi.fn(() => Promise.resolve()), stop: vi.fn(), mute: vi.fn() };
   let next = 0;
   const send = vi.fn<(message: InboxMessage) => Promise<{ id: string }>>(async () => ({ id: `m${++next}` }));
@@ -84,11 +91,41 @@ describe('createTalk', () => {
     t.talk.replies([reply('r1', 'm1')]);
     expect(t.said).toEqual(['answer r1']);
     t.speak({ state: 'speaking' });
-    expect(t.ears.mute).toHaveBeenLastCalledWith(true);
+    expect(t.ears.mute).toHaveBeenLastCalledWith(true, undefined);
     expect(t.last().state).toBe('speaking');
     t.speak({ state: 'idle' });
-    expect(t.ears.mute).toHaveBeenLastCalledWith(false);
+    expect(t.ears.mute).toHaveBeenLastCalledWith(false, undefined);
     expect(t.last()).toMatchObject({ state: 'listening', reply: 'answer r1' });
+  });
+
+  it('stops and listens when the person talks over a voice that allows it', async () => {
+    const t = setup();
+    t.talk.toggle();
+    await t.say('First thing.');
+    t.talk.replies([reply('r1', 'm1')]);
+    t.speak({ state: 'speaking', interruptible: true });
+    expect(t.ears.mute).toHaveBeenLastCalledWith(true, true);
+    expect(t.voice.hush).not.toHaveBeenCalled();
+    t.voice.hush.mockImplementation(() => t.speak({ state: 'idle' }));
+    t.events().hearing(true);
+    expect(t.voice.hush).toHaveBeenCalledTimes(1);
+    expect(t.last()).toMatchObject({ state: 'hearing', notice: INTERRUPTED });
+    t.events().utterance(Promise.resolve('Wait, do the other one.'));
+    t.events().hearing(false);
+    await tick();
+    expect(t.send).toHaveBeenLastCalledWith({ type: 'message', text: 'Wait, do the other one.' });
+    expect(t.said).toEqual(['answer r1']); // it does not start again
+    expect(t.last()).toMatchObject({ state: 'thinking', notice: '' });
+  });
+
+  it('passes on what the voice has to say about itself, and a change of voice', () => {
+    const t = setup();
+    t.talk.chooseVoice(); // off: nothing to change
+    t.talk.toggle();
+    t.speak({ state: 'idle', notice: 'Another voice.' });
+    expect(t.last().notice).toBe('Another voice.');
+    t.talk.chooseVoice();
+    expect(t.voice.choose).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a reply until the person has finished speaking', async () => {
