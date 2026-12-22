@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import './deck.css';
 import {
   buildAnswer,
@@ -24,6 +24,9 @@ export interface DeckProps {
   maxNote?: number;
 }
 
+/** How long a card that has just appeared ignores answers, so that input meant for the last one cannot land on it. */
+export const SETTLE_MS = 600;
+const acts = (key: string) => key === 'Enter' || key === ' ' || key === 's' || key === 'S' || /^[1-9]$/.test(key);
 const stillness = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 /** A key typed into a box is text, not a shortcut. */
 const typing = (target: EventTarget) =>
@@ -44,20 +47,64 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ key: string; words: string }>();
   const sending = useRef(false);
+  const body = useRef<HTMLDivElement>(null);
+  const onScreen = useRef({ name: '', since: 0 });
 
   const left = cards.filter((c) => !answered.has(cardKey(c)));
-  const { current, skipped: waiting } = deckState(left, skipped);
+  const { current: next, skipped: waiting } = deckState(left, skipped);
+  // The card shown stays until it is answered or skipped, whatever arrives in the meantime.
+  const [held, setHeld] = useState<Card>();
+  if (!held && next) setHeld(next);
+  const card = held ?? next;
+  const live = card && left.find((c) => cardKey(c) === cardKey(card));
+  // While sending, the host may drop the card before its promise resolves.
+  const gone = card && !live && !busy ? (left.some((c) => c.id === card.id) ? 'reworded' : 'withdrawn') : undefined;
+  const current = gone ? undefined : (live ?? card);
   const key = current && cardKey(current);
+  const name = card ? `${gone ?? ''}${cardKey(card)}` : 'end';
+  const settled = () => Date.now() - onScreen.current.since >= SETTLE_MS;
 
   const [seen, setSeen] = useState<ReadonlySet<string>>(new Set());
   if (cards.some((c) => !seen.has(c.id))) setSeen(new Set([...seen, ...cards.map((c) => c.id)]));
   const { at, of } = progress(seen.size, left.length, waiting);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dialog.current?.open) dialog.current?.showModal();
   }, []);
   // A new card starts at its question, never on a button that a key could press.
-  useEffect(() => heading.current?.focus(), [key]);
+  useLayoutEffect(() => {
+    onScreen.current = { name, since: Date.now() };
+    heading.current?.focus();
+  }, [name]);
+  // Stops stray input ahead of React, so it covers whatever the host puts on the card too.
+  useEffect(() => {
+    const area = body.current;
+    if (!area) return undefined;
+    let press: { name: string; early: boolean } | undefined;
+    const block = (event: Event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const down = () => (press = { name: onScreen.current.name, early: !settled() });
+    const click = (event: MouseEvent) => {
+      // A key's click has no press of its own.
+      const from = event.detail > 0 ? press : undefined;
+      press = undefined;
+      const stray = from && (from.early || from.name !== onScreen.current.name);
+      if (!settled() || event.detail > 1 || stray) block(event);
+    };
+    const keys = (event: globalThis.KeyboardEvent) => {
+      if (event.target && !typing(event.target) && acts(event.key) && (event.repeat || !settled())) block(event);
+    };
+    area.addEventListener('pointerdown', down, true);
+    area.addEventListener('click', click, true);
+    area.addEventListener('keydown', keys, true);
+    return () => {
+      area.removeEventListener('pointerdown', down, true);
+      area.removeEventListener('click', click, true);
+      area.removeEventListener('keydown', keys, true);
+    };
+  }, []);
 
   const close = () => dialog.current?.close();
   const picked = (key && picks[key]) || [];
@@ -73,6 +120,7 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
     try {
       await onAnswer(card, answer);
       setAnswered((before) => new Set([...before, cardKey(card)]));
+      setHeld(undefined);
     } catch (error) {
       setFailure({ key: cardKey(card), words: error instanceof Error ? error.message : String(error) });
     } finally {
@@ -92,7 +140,9 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   }
 
   function skip() {
-    if (current && !sending.current) setSkipped(new Set([...skipped, current.id]));
+    if (!current || sending.current) return;
+    setSkipped(new Set([...skipped, current.id]));
+    setHeld(undefined);
   }
 
   function onKeyDown(event: KeyboardEvent) {
@@ -104,7 +154,7 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
     }
     const modified = event.ctrlKey || event.metaKey || event.altKey;
     // A held key must not answer the cards that follow.
-    if (!current || busy || modified || event.repeat || typing(event.target)) return;
+    if (!current || busy || modified || event.repeat || !settled() || typing(event.target)) return;
     if (event.key === 's' || event.key === 'S') {
       event.preventDefault();
       return skip();
@@ -115,9 +165,6 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
       choose(current, option);
     }
   }
-
-  /** The second click of a double click would answer the next card. */
-  const once = (event: MouseEvent, run: () => void) => event.detail <= 1 && run();
 
   return (
     <dialog
@@ -142,7 +189,7 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
             ✕
           </button>
         </header>
-        <div className="modal__body">
+        <div className="modal__body" ref={body}>
           {current && key ? (
             <article className="deck__card" key={key} data-motion={stillness() ? undefined : 'slide'}>
               {current.about && <p className="dim small text">{current.about}</p>}
@@ -184,7 +231,7 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
                         className="option deck__choice"
                         key={option.id}
                         disabled={busy}
-                        onClick={(event) => once(event, () => choose(current, option))}
+                        onClick={() => choose(current, option)}
                       >
                         {body}
                         {hint}
@@ -207,12 +254,12 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
                     type="button"
                     className="button button--primary"
                     disabled={busy || !buildAnswer(current, picked, note)}
-                    onClick={(event) => once(event, () => void send(current, picked))}
+                    onClick={() => void send(current, picked)}
                   >
                     Send answer
                   </button>
                 )}
-                <button type="button" className="button" disabled={busy} onClick={(event) => once(event, skip)}>
+                <button type="button" className="button" disabled={busy} onClick={skip}>
                   Skip for now
                 </button>
                 <span className="deck__keys dim small">{current.options ? '1–9 choose · ' : ''}S skip · Esc close</span>
@@ -224,8 +271,20 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
               )}
               {renderExtra?.(current)}
             </article>
+          ) : gone && card ? (
+            <div className="deck__card" key={name}>
+              <h3 className="deck__question" ref={heading} tabIndex={-1}>
+                {gone === 'reworded' ? 'This question was reworded' : 'This question is no longer waiting'}
+              </h3>
+              <p className="text dim">{card.question}</p>
+              <div className="row">
+                <button type="button" className="button button--primary" onClick={() => setHeld(undefined)}>
+                  Move on
+                </button>
+              </div>
+            </div>
           ) : (
-            <div className="deck__card">
+            <div className="deck__card" key={name}>
               <h3 className="deck__question" ref={heading} tabIndex={-1}>
                 {waiting ? `Only skipped cards are left (${waiting})` : 'Nothing left to decide'}
               </h3>

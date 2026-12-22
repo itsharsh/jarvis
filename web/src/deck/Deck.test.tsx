@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { Deck, type DeckProps } from './Deck';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Deck, SETTLE_MS, type DeckProps } from './Deck';
 import type { Card } from './logic';
 
 const yesNo = [
@@ -36,7 +36,15 @@ beforeAll(() => {
     this.dispatchEvent(new Event('close'));
   };
 });
-afterEach(() => vi.unstubAllGlobals());
+// A person who reads each card before answering: the helpers wait, `fireEvent` alone does not.
+let waited = 0;
+const wait = () => (waited += SETTLE_MS);
+const now = Date.now.bind(Date);
+beforeEach(() => void vi.spyOn(Date, 'now').mockImplementation(() => now() + waited));
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function deal(cards: Card[], patch: Partial<DeckProps> = {}) {
   const onAnswer = vi.fn<DeckProps['onAnswer']>(() => Promise.resolve());
@@ -49,8 +57,17 @@ function deal(cards: Card[], patch: Partial<DeckProps> = {}) {
 const heading = () => screen.getByRole('heading', { level: 3 });
 const button = (words: RegExp) => screen.getByRole('button', { name: words });
 const press = (key: string, more: object = {}) =>
-  act(async () => void fireEvent.keyDown(document.activeElement ?? heading(), { key, ...more }));
-const click = (element: Element, detail = 1) => act(async () => void fireEvent.click(element, { detail }));
+  act(async () => {
+    wait();
+    fireEvent.keyDown(document.activeElement ?? heading(), { key, ...more });
+  });
+const click = (element: Element, detail = 1) =>
+  act(async () => {
+    wait();
+    fireEvent.click(element, { detail });
+  });
+/** Input that arrives before anyone could have read the card. */
+const rush = (element: Element, detail = 1) => act(async () => void fireEvent.click(element, { detail }));
 
 describe('the deck', () => {
   it('shows one question with its place, context and recommended answer, and moves on once answered', async () => {
@@ -145,12 +162,80 @@ describe('the deck', () => {
     deal([shed], { onAnswer: () => Promise.reject('offline') });
   });
 
-  it('drops a card the host takes away, and deals a reworded one afresh', async () => {
+  it('keeps the card shown when something more urgent arrives', async () => {
+    const view = deal([gate]);
+    view.deal([{ ...shed, unblocks: true }, gate]);
+    expect(heading().textContent).toBe('Paint the gate?');
+    await click(button(/^Yes/));
+    expect(heading().textContent).toBe('Move the shed?');
+  });
+
+  it('says so, and waits, when the card shown is reworded or taken away', async () => {
     const view = deal([tools, gate]);
     await click(screen.getByRole('checkbox', { name: /Saw/ }));
     view.deal([{ ...tools, version: '2' }, gate]);
+    expect(heading().textContent).toBe('This question was reworded');
+    expect(screen.getByText('Which tools?')).toBeTruthy();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    await rush(button(/Move on/));
+    expect(heading().textContent).toBe('This question was reworded');
+    await click(button(/Move on/));
     expect((screen.getByRole('checkbox', { name: /Saw/ }) as HTMLInputElement).checked).toBe(false);
     view.deal([gate]);
+    expect(heading().textContent).toBe('This question is no longer waiting');
+    await click(button(/Move on/));
+    expect(heading().textContent).toBe('Paint the gate?');
+  });
+
+  it('ignores clicks, keys and the host’s own buttons on a card that has just appeared', async () => {
+    const extra = vi.fn();
+    const renderExtra = () => (
+      <button type="button" onClick={extra}>
+        Extra
+      </button>
+    );
+    const { onAnswer } = deal([gate], { renderExtra });
+    await rush(button(/^Yes/));
+    await rush(button(/Skip for now/));
+    await rush(button(/Extra/));
+    expect(fireEvent.keyDown(button(/Extra/), { key: 'Enter' })).toBe(false);
+    fireEvent.keyDown(heading(), { key: '1' });
+    wait();
+    expect(fireEvent.keyDown(button(/Extra/), { key: 'Enter', repeat: true })).toBe(false);
+    await rush(button(/Extra/), 2);
+    expect([onAnswer.mock.calls.length, extra.mock.calls.length]).toEqual([0, 0]);
+    expect(heading().textContent).toBe('Paint the gate?');
+    expect(fireEvent.keyDown(button(/Extra/), { key: 'Enter' })).toBe(true);
+    await rush(button(/Extra/));
+    expect(extra).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not tick the next card on the second click of a double click', async () => {
+    deal([gate, tools]);
+    await click(button(/^Yes/));
+    const saw = screen.getByRole('checkbox', { name: /Saw/ }) as HTMLInputElement;
+    await rush(saw, 2);
+    await rush(saw);
+    await click(saw, 2);
+    expect(saw.checked).toBe(false);
+    await click(saw);
+    expect(saw.checked).toBe(true);
+  });
+
+  it('ignores a press that began before the card could be read', async () => {
+    const view = deal([gate]);
+    // Pressed too soon, let go later.
+    fireEvent.pointerDown(button(/^Yes/));
+    await click(button(/^Yes/));
+    // Pressed on one card, let go on the next.
+    wait();
+    fireEvent.pointerDown(button(/^Yes/));
+    view.deal([{ ...gate, version: '2' }]);
+    await click(button(/Move on/));
+    expect(heading().textContent).toBe('This question was reworded');
+    expect(view.onAnswer).not.toHaveBeenCalled();
+    fireEvent.pointerDown(button(/Move on/));
+    await click(button(/Move on/));
     expect(heading().textContent).toBe('Paint the gate?');
   });
 

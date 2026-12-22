@@ -18,16 +18,28 @@ export function QuickDecisions({ cards, snapshot, send, onClose }: Props) {
     <Deck
       cards={cards}
       maxNote={MAX_TEXT}
-      onClose={onClose}
+      onClose={() => {
+        onClose();
+        // With nothing left the bar button is gone, and focus would be left nowhere.
+        if (!cards.length) document.querySelector<HTMLElement>('.top__needs')?.focus();
+      }}
       onAnswer={(card, answer) => answerCard(card as JarvisCard, answer, send)}
       renderExtra={(card) => {
-        const { itemId, subject } = card as JarvisCard;
+        const { itemId, subject, questionId } = card as JarvisCard;
         const prepared = snapshot.prepared.find((p) => p.itemId === itemId);
         if (!prepared?.action && !prepared?.draft) return null;
         return (
           <>
             <p className="note">Answering the question does not approve this. Only the button below does.</p>
-            <Approval key={card.id} subject={subject} prepared={prepared} send={send} quiet />
+            <Approval
+              key={card.id}
+              subject={subject}
+              prepared={prepared}
+              send={send}
+              asked={{ questionId, rev: card.version }}
+              quiet
+              whole
+            />
           </>
         );
       }}

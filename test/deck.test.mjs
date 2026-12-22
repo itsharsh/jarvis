@@ -192,6 +192,44 @@ test('the inbox refuses a stale or forged answer and keeps the good ones', async
   assert.ok(answers.every((a) => a.type === 'decision'));
 });
 
+test('an approval sent with its question is refused once that question has changed', async (t) => {
+  const channel = await channelIn(t);
+  const asked = { questions: [{ id: 'gate', question: 'Paint the gate?', kind: 'yesno' }], action: 'Post it' };
+  await channel.ask('A1', asked);
+  const app = createConsole({
+    scan: async () => ({ sessions: [], problems: [], spend: { today: 0, agents: [] } }),
+    roots: [],
+    channel,
+    tickMs: 60_000,
+  });
+  t.after(() => app.stop());
+  const srv = http.createServer(app.handle);
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  t.after(() => srv.close());
+  const origin = `http://127.0.0.1:${srv.address().port}`;
+  const controller = new AbortController();
+  t.after(() => controller.abort());
+  const reader = (await fetch(`${origin}/events`, { signal: controller.signal })).body.getReader();
+  let seen = '';
+  while (!seen.includes('"prepared":[{')) seen += Buffer.from((await reader.read()).value).toString();
+  const token = /data: (\w+)/.exec(seen)[1];
+  const post = async (body) => {
+    const res = await fetch(`${origin}/inbox`, {
+      method: 'POST',
+      headers: { origin, 'content-type': 'application/json', 'x-jarvis-token': token },
+      body: JSON.stringify(body),
+    });
+    return [res.status, (await res.json()).error];
+  };
+  const [{ rev: shown }] = readAnswers({ A1: asked }, []).asked.get('A1');
+  const approve = { type: 'approve', itemId: 'A1', action: 'Post it', questionId: 'gate', rev: shown };
+  // Same action, reworded question: what was on screen is not what is asked now.
+  await channel.ask('A1', { ...asked, questions: [{ ...asked.questions[0], question: 'Paint it red?' }] });
+  assert.deepEqual(await post(approve), [409, 'Jarvis has changed this question; check it again']);
+  await channel.ask('A1', asked);
+  assert.equal((await post(approve))[0], 201);
+});
+
 test('an entry is refused when its new fields would not work on the page', async (t) => {
   const channel = await channelIn(t);
   const ask = (e) => cli(['ask', 'A1'], [JSON.stringify(e)], channel);

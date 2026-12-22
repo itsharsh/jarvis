@@ -4,7 +4,7 @@ import { buildAnswer } from '../deck';
 import { Composer } from './Composer';
 import { SendNote } from './SendNote';
 import { dispatch, useDraft, useLatest } from './store';
-import { answerText, decisionOn, time, type Subject } from './text';
+import { answerText, decisionOn, ticks, time, toggled, type Subject } from './text';
 import type { Send } from './types';
 
 interface Props {
@@ -13,15 +13,6 @@ interface Props {
   snapshot: Snapshot;
   send: Send;
   mic?: ReactNode;
-}
-
-function ticks(draft: string): string[] {
-  try {
-    const list: unknown = JSON.parse(draft || '[]');
-    return Array.isArray(list) ? list.filter((id) => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
 }
 
 /** One question with its options and text box; once answered, the answer with a way to change it. */
@@ -37,8 +28,7 @@ export function QuestionForm({ subject, question: q, snapshot, send, mic }: Prop
   const multi = q.kind === 'multi';
   // A draft is one string, so several ticks are kept as a list in it.
   const picked = multi ? ticks(option) : (q.options?.filter((o) => o.id === option).map((o) => o.id) ?? []);
-  const tick = (tid: string) =>
-    setOption(JSON.stringify(picked.includes(tid) ? picked.filter((p) => p !== tid) : [...picked, tid]));
+  const tick = (tid: string) => setOption(toggled(picked, tid));
   const known = decisionOn(snapshot, subject, q);
   // A send that worked counts at once, before the next update carries it.
   const stored = entry?.status === 'sent' ? { ...entry.message, at: entry.at } : undefined;

@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import type { PreparedItem } from '../../../shared/types';
 import { SendNote } from './SendNote';
 import { dispatch, useDraft, useEntries } from './store';
@@ -10,16 +11,41 @@ interface Props {
   send: Send;
   /** A question in the same panel is the main action. */
   quiet?: boolean;
+  /** The question on screen beside it: the server then refuses the approval if that has changed. */
+  asked?: { questionId?: string; rev?: string };
+  /** Shows all of the draft, so that nothing approved is scrolled out of sight. */
+  whole?: boolean;
+}
+
+/** Grows a box to the height of its text. */
+function useWhole(value: string, whole?: boolean) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!whole) return undefined;
+    const fit = () => {
+      const area = box.current;
+      if (!area) return;
+      area.style.height = 'auto';
+      area.style.height = `${area.scrollHeight + area.offsetHeight - area.clientHeight}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, [value, whole]);
+  return box;
 }
 
 /** One exact action, with its text if it has one. Only the button approves it; Enter just adds a line. */
-export function Approval({ subject, prepared: { action, draft, draftId, approved = [] }, send, quiet }: Props) {
+export function Approval(props: Props) {
+  const { subject, prepared, send, quiet, asked, whole } = props;
+  const { action, draft, draftId, approved = [] } = prepared;
   // A new action or draft starts afresh, so words typed for the last one are never approved for this one.
   const key = `approve:${JSON.stringify([subject, action, draft])}`;
   const [value, setValue] = useDraft(key, draft);
   const entries = useEntries().filter((e) => e.key === key);
   const entry = entries.at(-1);
   const text = value.trim();
+  const box = useWhole(value, whole);
   // An approval counts as given once it is stored, before the page hears about it from the server.
   const given =
     approved.findLast((a) => (a.text ?? '').trim() === text) ??
@@ -32,6 +58,7 @@ export function Approval({ subject, prepared: { action, draft, draftId, approved
     const message = {
       type: 'approve',
       ...subject,
+      ...(asked?.rev && { questionId: asked.questionId, rev: asked.rev }),
       action,
       ...(draftId && { draftId }),
       ...(text && { text }),
@@ -45,6 +72,7 @@ export function Approval({ subject, prepared: { action, draft, draftId, approved
       <p className="text">{action ?? 'Jarvis has not said what this text is for, so it cannot be approved yet.'}</p>
       {draft && (
         <textarea
+          ref={box}
           className="composer__box"
           aria-label="Draft text"
           value={value}

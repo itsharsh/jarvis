@@ -3,6 +3,7 @@ import type { ClosingItem, ClosingSession, InboxMessage, Snapshot, TreeNode } fr
 import { Composer } from './Composer';
 import { SendNote } from './SendNote';
 import { dispatch, useDraft, useLatest } from './store';
+import { ticks, toggled } from './text';
 import type { Send } from './types';
 
 export interface ClosePanelProps {
@@ -21,8 +22,13 @@ const own = (id: string) => `option:${id}`;
 const keyOf = ({ itemId, questionId }: ClosingItem) => (questionId ? `${itemId}:${questionId}` : itemId);
 const partsOf = (item: ClosingItem, items: readonly ClosingItem[]) => items.filter((i) => i.itemId === item.itemId);
 
-const picked = ({ decision }: ClosingItem) =>
-  decision && (decision.choice === 'option' ? own(decision.optionId ?? '') : decision.choice);
+/** The draft that stands for a decision already made: a list of ids for a `multi` question. */
+const picked = ({ decision, kind }: ClosingItem) => {
+  if (!decision) return undefined;
+  if (decision.choice !== 'option') return decision.choice;
+  const ids = decision.optionIds ?? (decision.optionId ? [decision.optionId] : []);
+  return kind === 'multi' ? JSON.stringify(ids) : own(decision.optionId ?? '');
+};
 
 /** What was decided about an item, in a few words. */
 export function chosen({ decision, options }: ClosingItem): string {
@@ -90,7 +96,10 @@ function Decide({ item, send, mic, onSaved }: ItemProps) {
     { value: DROP, label: 'Drop it', detail: undefined, recommended: false },
   ];
 
-  const chosenOne = choices.some((c) => c.value === choice);
+  const multi = item.kind === 'multi';
+  const ticked = multi ? ticks(choice ?? '') : [];
+  const isPicked = (value: string) => choice === value || ticked.some((id) => own(id) === value);
+  const chosenOne = choices.some((c) => isPicked(c.value));
   /** A question without options is answered in words. */
   const inWords = Boolean(item.question) && !options.length;
 
@@ -102,7 +111,7 @@ function Decide({ item, send, mic, onSaved }: ItemProps) {
         : {
             type: 'decision',
             ...about,
-            ...(chosenOne && { optionId: choice.slice(own('').length) }),
+            ...(chosenOne && (multi ? { optionIds: ticked } : { optionId: choice.slice(own('').length) })),
             ...(item.questionId && { questionId: item.questionId }),
           };
     void dispatch({ key: sendKey, message, send, draftKeys: [noteKey, choiceKey] }).then(onSaved);
@@ -115,7 +124,12 @@ function Decide({ item, send, mic, onSaved }: ItemProps) {
         <legend className="text">{item.question ?? 'Question being prepared'}</legend>
         {choices.map((c) => (
           <label className="option" key={c.value}>
-            <input type="radio" name={choiceKey} checked={choice === c.value} onChange={() => setChoice(c.value)} />
+            <input
+              type={multi && 'id' in c ? 'checkbox' : 'radio'}
+              name={choiceKey}
+              checked={isPicked(c.value)}
+              onChange={() => setChoice(multi && 'id' in c ? toggled(ticked, c.id) : c.value)}
+            />
             <span className="option__body">
               <span>
                 {c.label}

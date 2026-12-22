@@ -183,7 +183,7 @@ The map shows the tickets that are in progress or in the current sprint; the res
 
 ## Quick decisions
 
-The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and draft with their own approval button.
+The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and the whole draft, with their own approval button after it, and that approval is refused if the question, action or draft has changed since it was shown. The card on screen stays until it is answered or skipped; if it is reworded or withdrawn meanwhile, the deck says so before moving on.
 
 A question filed with `node channel.mjs ask ID` takes two optional fields: `unblocks` (`true` when agent work waits for it) and `kind`:
 
@@ -212,6 +212,8 @@ A question filed with `node channel.mjs ask ID` takes two optional fields: `unbl
 | `renderExtra` | optional: anything else to show on a card                                                                             |
 | `title`       | optional heading, "Quick decisions" by default                                                                        |
 | `maxNote`     | optional longest note, 4000 by default                                                                                |
+
+A card that has just appeared ignores clicks and answer keys for `SETTLE_MS` (600 ms), as do the second click of a double click, a held key and a press that began on the card before; this covers whatever `renderExtra` shows too.
 
 It brings its own layout (`deck.css`) and takes its looks from the host's `modal`, `button`, `options`, `option`, `badge`, `composer__box` and `callout` classes and CSS variables. For `yesno` and `yesnomaybe` cards the host passes the options, with the ids `yes`, `no` and `maybe`.
 

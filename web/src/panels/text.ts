@@ -54,3 +54,16 @@ export function describe(message: InboxMessage, { nodes, prepared, closing }: Sn
   if (agentId) return `To ${nodes.find((n) => n.agentId === agentId)?.label ?? agentId}: ${text ?? ''}`;
   return about ? `${about}: ${text ?? ''}` : (text ?? '');
 }
+
+/** Several ticks kept in one draft string. */
+export function ticks(draft: string): string[] {
+  try {
+    const list: unknown = JSON.parse(draft || '[]');
+    return Array.isArray(list) ? list.filter((id) => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+export const toggled = (picked: readonly string[], id: string): string =>
+  JSON.stringify(picked.includes(id) ? picked.filter((p) => p !== id) : [...picked, id]);

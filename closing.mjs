@@ -86,6 +86,7 @@ export function closingSessions({ sessions, questions, answers = [], items = {},
           questionId: question?.id,
           question: question?.question,
           context: question?.context,
+          kind: question?.kind === 'multi' ? 'multi' : undefined,
           // A session is decided here and now, so "not sure" is not offered in it.
           options:
             question?.kind === 'yesnomaybe' ? question.options.filter((o) => o.id !== 'maybe') : question?.options,

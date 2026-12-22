@@ -1,11 +1,12 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeAll, describe, expect, it, vi } from 'vitest';
-import type { PreparedItem, Question, Snapshot } from '../../../shared/types';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ClosingDecision, PreparedItem, Question, Snapshot } from '../../../shared/types';
+import { SETTLE_MS } from '../deck';
 import { deckCards } from '../deckCards';
 import { Header } from '../Header';
 import { QuickDecisions } from '../QuickDecisions';
-import { chosen } from './ClosePanel';
+import { chosen, ClosePanel } from './ClosePanel';
 import { QuestionForm } from './QuestionForm';
 import { useEntries } from './store';
 import { answerText, decisionOn } from './text';
@@ -21,6 +22,15 @@ beforeAll(() => {
     this.dispatchEvent(new Event('close'));
   };
 });
+
+// A person who reads each card before answering: the helpers wait.
+let waited = 0;
+const now = Date.now.bind(Date);
+beforeEach(() => {
+  sessionStorage.clear();
+  vi.spyOn(Date, 'now').mockImplementation(() => now() + waited);
+});
+afterEach(() => vi.restoreAllMocks());
 
 const paint: Question = {
   id: 'paint',
@@ -59,9 +69,17 @@ function Page({ data, send }: { data: Snapshot; send: Send }) {
   );
 }
 const opener = () => screen.queryByRole('button', { name: /^Quick decisions/ });
-const click = (name: RegExp) => act(async () => void fireEvent.click(screen.getByRole('button', { name })));
+const rush = (name: RegExp, detail = 1) =>
+  act(async () => void fireEvent.click(screen.getByRole('button', { name }), { detail }));
+const click = (name: RegExp) => {
+  waited += SETTLE_MS;
+  return rush(name);
+};
 const press = (key: string) =>
-  act(async () => void fireEvent.keyDown(document.activeElement ?? document.body, { key }));
+  act(async () => {
+    waited += SETTLE_MS;
+    fireEvent.keyDown(document.activeElement ?? document.body, { key });
+  });
 
 describe('which cards are dealt', () => {
   it('takes only open questions on things still on the map', () => {
@@ -159,8 +177,91 @@ describe('the deck in Jarvis', () => {
     render(<Page data={snap([{ itemId: 'IT-1', questions: [paint], action: 'Post it' }])} send={send} />);
     await click(/^Quick decisions/);
     await click(/^Approve this action/);
-    expect(send).toHaveBeenCalledWith({ type: 'approve', itemId: 'IT-1', action: 'Post it' });
+    expect(send).toHaveBeenCalledWith({
+      type: 'approve',
+      itemId: 'IT-1',
+      questionId: 'paint',
+      rev: 'r1',
+      action: 'Post it',
+    });
     expect(screen.getByRole('heading', { level: 3, name: 'Paint it?' })).toBeTruthy();
+  });
+
+  it('never lets the second click of a double click approve the next card', async () => {
+    const send = okSend();
+    const data = snap([
+      { itemId: 'IT-0', questions: [{ ...paint, id: 'first', unblocks: true }] },
+      { itemId: 'IT-1', questions: [paint], action: 'Post it' },
+    ]);
+    const board = { ...data, nodes: [...data.nodes, node({ id: 'n0', itemId: 'IT-0' })] };
+    render(<Page data={board} send={send} />);
+    await click(/^Quick decisions/);
+    await click(/^Yes/);
+    await rush(/^Approve this action/, 2);
+    await rush(/^Approve this action/);
+    expect(send.mock.calls.map(([m]) => m.type)).toEqual(['decision']);
+  });
+
+  it('shows the whole draft, with its button after it', async () => {
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+    render(
+      <Page data={snap([{ itemId: 'IT-1', questions: [paint], action: 'Post it', draft: 'Long' }])} send={okSend()} />,
+    );
+    await click(/^Quick decisions/);
+    const box = screen.getByRole('textbox', { name: 'Draft text' });
+    expect(box.style.height).toBe('300px');
+    const approve = screen.getByRole('button', { name: /^Approve this action/ });
+    expect(box.compareDocumentPosition(approve)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it('puts focus back in the bar once the button that opened it is gone', async () => {
+    render(<Page data={asking(paint)} send={okSend()} />);
+    await click(/^Quick decisions/);
+    await press('1');
+    await click(/Done for now/);
+    expect(document.activeElement?.className).toBe('top__needs');
+  });
+});
+
+describe('several picks in a session being closed', () => {
+  const options = ['Saw', 'Rake'].map((label) => ({ id: label.toLowerCase(), label }));
+  const session = (decision?: ClosingDecision) =>
+    snapshot({
+      closing: [
+        {
+          id: 's',
+          title: 'Old',
+          closed: false,
+          state: 'open',
+          items: [
+            { itemId: 'IT-1', title: 'Tools', questionId: 'q', question: 'Which?', kind: 'multi', options, decision },
+          ],
+        },
+      ],
+    });
+  const box = (name: string) => screen.getByRole('checkbox', { name }) as HTMLInputElement;
+  const save = () => act(async () => void fireEvent.click(screen.getByRole('button', { name: /^Save/ })));
+  const page = (data: Snapshot, send: Send) =>
+    render(<ClosePanel node={node({ id: 'close:s' })} snapshot={data} send={send} />);
+
+  it('sends every tick, and a move or drop instead of them', async () => {
+    const send = okSend();
+    page(session(), send);
+    fireEvent.click(box('Saw'));
+    fireEvent.click(box('Rake'));
+    await save();
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'decision',
+      itemId: 'IT-1',
+      questionId: 'q',
+      optionIds: ['saw', 'rake'],
+    });
+  });
+
+  it('shows the picks already made', () => {
+    page(session({ choice: 'option', optionIds: ['rake'], at: 1 }), okSend());
+    fireEvent.click(screen.getByRole('button', { name: 'Change Tools' }));
+    expect([box('Saw').checked, box('Rake').checked]).toEqual([false, true]);
   });
 });
 

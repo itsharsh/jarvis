@@ -106,6 +106,12 @@ export function createConsole({
     const asked = shown.prepared.find((p) => p.itemId === id);
     if (asked?.action !== action) return 'this is no longer what Jarvis asks to do; check it again';
     if (draftId && draftId !== asked.draftId) return 'Jarvis has changed this text; check it again';
+    if (entry.questionId || entry.rev) {
+      // Read now, not from the last snapshot: the question may just have changed.
+      const { items } = await channel.read();
+      const stale = refuseAnswer(items, { itemId, ticketKey, questionId: entry.questionId, rev: entry.rev });
+      if (stale) return stale;
+    }
     const text = entry.text?.trim() ?? '';
     if (asked.draft && !text) return 'the text to approve is missing';
     const { answers } = await channel.read();

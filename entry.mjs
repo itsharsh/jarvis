@@ -84,9 +84,10 @@ export function validate(entry) {
   need(maybe === undefined || maybe === true, 'bad maybe');
   need(rev === undefined || (typeof rev === 'string' && ID.test(rev)), 'bad rev');
   need(
-    [optionIds, maybe, rev].every((v) => v === undefined) || type === 'decision',
-    'only a decision carries optionIds, maybe or rev',
+    [optionIds, maybe].every((v) => v === undefined) || type === 'decision',
+    'only a decision carries optionIds or maybe',
   );
+  need(rev === undefined || type === 'decision' || type === 'approve', 'only a decision or approval carries rev');
   need([optionId, optionIds, maybe].filter((v) => v !== undefined).length <= 1, 'one kind of answer at a time');
   // "Not sure" has to say which wording it was about, so that a new one asks again.
   need(!maybe || (questionId && rev), 'maybe needs questionId and rev');

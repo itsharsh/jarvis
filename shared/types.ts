@@ -125,6 +125,7 @@ export interface ClosingItem {
   question?: string; // absent while Jarvis is still preparing it
   context?: string;
   options?: Question['options'];
+  kind?: 'multi'; // several options may be picked
   action?: string; // acting on an option will need a separate approval
   decision?: ClosingDecision;
 }
@@ -203,7 +204,7 @@ export interface InboxMessage {
   optionId?: string;
   optionIds?: string[]; // decision only: every option picked, for a `multi` question
   maybe?: true; // decision only: not sure yet, tell me more. Never consent.
-  rev?: string; // decision only: the wording that was answered
+  rev?: string; // decision or approve: the wording that was on screen
   questionId?: string;
   action?: string; // approve only: the words the user saw
   draftId?: string; // approve only: the draft the user saw
