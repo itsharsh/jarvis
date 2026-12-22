@@ -7,9 +7,21 @@
     <meta name="author" content="Harsh Kumar Singh" />
     <link rel="author" href="https://itsharsh.com" />
     <title>Jarvis</title>
+    <link rel="stylesheet" href="/src/fallback.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- Shown only when the script never runs; React replaces it. -->
+      <main class="fallback">
+        <h1>Jarvis</h1>
+        <p>A live map of what your Claude Code sessions are doing.</p>
+        <p>This page needs JavaScript. Allow scripts for it, then reload.</p>
+        <p>
+          <a href="https://github.com/itsharsh/jarvis">Code</a> ·
+          <a href="https://itsharsh.com">itsharsh.com</a>
+        </p>
+      </main>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

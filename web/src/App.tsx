@@ -2,6 +2,7 @@ import { AnimatePresence, MotionConfig } from 'motion/react';
 import { useCallback, useEffect, useState } from 'react';
 import type { TreeNode } from '../../shared/types';
 import './app.css';
+import { Credit } from './Credit';
 import { Graph } from './graph/Graph';
 import { Header } from './Header';
 import { useConsoleStream } from './hooks/useConsoleStream';
@@ -145,6 +146,7 @@ export function App() {
           </AnimatePresence>
         </main>
         {snapshot && background && <BackgroundDialog work={snapshot.background} onClose={() => setBackground(false)} />}
+        <Credit />
       </div>
     </MotionConfig>
   );

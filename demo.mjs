@@ -1,7 +1,6 @@
 // A made-up board for showing the console: `npm run demo`. Everything here is invented and held in memory,
 // and it takes the place of every file the console would read or write.
-import { randomUUID } from 'node:crypto';
-import { validate } from './channel.mjs';
+import { validate } from './entry.mjs';
 
 /** The story starts over after this long. */
 export const LOOP_MS = 18_000;
@@ -70,6 +69,9 @@ const tickets = (key, list) =>
   }));
 
 /** `now` is the clock; the story is told from the moment the demo starts. */
+const REPLY =
+  'This is a demo with made-up projects, so nothing is done with that. Jarvis answers when it runs on your computer.';
+
 export function createDemo({ now = Date.now } = {}) {
   const began = now();
   const sent = [];
@@ -160,8 +162,17 @@ export function createDemo({ now = Date.now } = {}) {
         return { messages, answers: messages.filter((m) => m.type !== 'message'), items: QUESTIONS };
       },
       async append(entry) {
-        const record = { id: randomUUID(), at: now(), ...validate(entry) };
+        const record = { id: globalThis.crypto.randomUUID(), at: now(), ...validate(entry) };
         sent.push({ ...record, from: 'user' });
+        // Nobody is listening in a demo, so it says so instead of leaving the visitor waiting.
+        sent.push({
+          id: globalThis.crypto.randomUUID(),
+          at: record.at,
+          type: 'message',
+          from: 'jarvis',
+          replyTo: record.id,
+          text: REPLY,
+        });
         return record;
       },
     },
