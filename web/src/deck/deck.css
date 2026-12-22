@@ -1,0 +1,78 @@
+/* Layout only. Colours, buttons and option rows come from the host's classes. */
+.deck__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4, 1rem);
+  padding: var(--space-3, 0.75rem) var(--space-5, 1.25rem);
+  border-bottom: 1px solid var(--border, #ccc);
+}
+
+.deck__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+}
+
+.deck__progress {
+  color: var(--text-dim, #666);
+  white-space: nowrap;
+}
+
+.deck__card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3, 0.75rem);
+  overflow-wrap: anywhere;
+}
+
+.deck__card p {
+  margin: 0;
+}
+
+.deck__question {
+  margin: 0;
+  font-size: 1.15rem;
+}
+
+.deck__choice {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none;
+  cursor: pointer;
+}
+
+.deck__choice:disabled {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.deck .option__body {
+  flex: 1;
+}
+
+.deck__key {
+  align-self: flex-start;
+  color: var(--text-dim, #666);
+  font-size: 0.8rem;
+}
+
+.deck__card[data-motion='slide'] {
+  animation: deck-in 200ms ease-out;
+}
+
+@keyframes deck-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}
+
+@media (hover: none) {
+  .deck__key,
+  .deck__keys {
+    display: none;
+  }
+}

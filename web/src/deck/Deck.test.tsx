@@ -1,0 +1,179 @@
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { Deck, type DeckProps } from './Deck';
+import type { Card } from './logic';
+
+const yesNo = [
+  { id: 'yes', label: 'Yes', detail: 'Starts today', recommended: true },
+  { id: 'no', label: 'No' },
+];
+const gate: Card = { id: 'gate', kind: 'yesno', question: 'Paint the gate?', about: 'Garden', options: yesNo };
+const shed: Card = {
+  id: 'shed',
+  kind: 'yesnomaybe',
+  question: 'Move the shed?',
+  context: 'It blocks the path.',
+  options: [...yesNo, { id: 'maybe', label: 'Maybe, tell me more' }],
+};
+const tools: Card = {
+  id: 'tools',
+  kind: 'multi',
+  question: 'Which tools?',
+  options: [
+    { id: 'saw', label: 'Saw' },
+    { id: 'rake', label: 'Rake' },
+  ],
+};
+const name: Card = { id: 'name', kind: 'choice', question: 'Name the boat?' };
+
+// jsdom has no modal dialogs. Trapping and returning focus is the browser's, and is checked in a real one.
+beforeAll(() => {
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+    this.dispatchEvent(new Event('close'));
+  };
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function deal(cards: Card[], patch: Partial<DeckProps> = {}) {
+  const onAnswer = vi.fn<DeckProps['onAnswer']>(() => Promise.resolve());
+  const onClose = vi.fn();
+  const props = { cards, onAnswer, onClose, ...patch };
+  const view = render(<Deck {...props} />);
+  return { onAnswer, onClose, deal: (next: Card[]) => view.rerender(<Deck {...props} cards={next} />) };
+}
+
+const heading = () => screen.getByRole('heading', { level: 3 });
+const button = (words: RegExp) => screen.getByRole('button', { name: words });
+const press = (key: string, more: object = {}) =>
+  act(async () => void fireEvent.keyDown(document.activeElement ?? heading(), { key, ...more }));
+const click = (element: Element, detail = 1) => act(async () => void fireEvent.click(element, { detail }));
+
+describe('the deck', () => {
+  it('shows one question with its place, context and recommended answer, and moves on once answered', async () => {
+    const { onAnswer } = deal([gate, shed]);
+    expect(heading().textContent).toBe('Paint the gate?');
+    expect(document.activeElement).toBe(heading());
+    expect(screen.getByRole('status').textContent).toBe('1 of 2');
+    expect(screen.getByText('Recommended')).toBeTruthy();
+    expect(screen.getByText('Starts today')).toBeTruthy();
+    await click(button(/^Yes/));
+    expect(onAnswer).toHaveBeenCalledWith(gate, { optionId: 'yes' });
+    expect(heading().textContent).toBe('Move the shed?');
+    expect(document.activeElement).toBe(heading());
+    expect(screen.getByRole('status').textContent).toBe('2 of 2');
+    expect(screen.getByText('It blocks the path.')).toBeTruthy();
+    await click(button(/^No/));
+    expect(heading().textContent).toBe('Nothing left to decide');
+    await click(button(/Done for now/));
+  });
+
+  it('sends maybe with a note, never as a yes', async () => {
+    const { onAnswer } = deal([shed]);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'How far?' } });
+    await click(button(/^Maybe/));
+    expect(onAnswer).toHaveBeenCalledWith(shed, { maybe: true, text: 'How far?' });
+  });
+
+  it('keeps Send off until something is ticked, then sends every tick at once', async () => {
+    const { onAnswer } = deal([tools]);
+    const sendIt = button(/Send answer/) as HTMLButtonElement;
+    expect(sendIt.disabled).toBe(true);
+    await press('2');
+    await press('1');
+    await press('1');
+    await click(screen.getByRole('checkbox', { name: /Saw/ }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    await click(sendIt);
+    expect(onAnswer).toHaveBeenCalledWith(tools, { optionIds: ['saw', 'rake'] });
+  });
+
+  it('takes words for a question without options', async () => {
+    const { onAnswer } = deal([name]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your answer' }), { target: { value: 'Tug' } });
+    await click(button(/Send answer/));
+    expect(onAnswer).toHaveBeenCalledWith(name, { text: 'Tug' });
+  });
+
+  it('puts a skipped card at the back, sends nothing, and offers to go through them again', async () => {
+    const { onAnswer } = deal([gate, shed]);
+    await press('s');
+    expect(heading().textContent).toBe('Move the shed?');
+    await click(button(/Skip for now/));
+    expect(heading().textContent).toBe('Only skipped cards are left (2)');
+    await press('s');
+    await click(button(/Go through them again/));
+    expect(heading().textContent).toBe('Paint the gate?');
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('answers by number key, but not from a box, a held key or a shortcut', async () => {
+    const { onAnswer } = deal([gate]);
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: '1' });
+    await press('1', { repeat: true });
+    await press('1', { ctrlKey: true });
+    await press('9');
+    await press('Enter');
+    expect(onAnswer).not.toHaveBeenCalled();
+    await press('2');
+    expect(onAnswer).toHaveBeenCalledWith(gate, { optionId: 'no' });
+  });
+
+  it('ignores the second click of a double click and anything while sending', async () => {
+    let finish = () => {};
+    const onAnswer = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    deal([gate, shed], { onAnswer });
+    await click(button(/^Yes/), 2);
+    expect(onAnswer).not.toHaveBeenCalled();
+    await click(button(/^Yes/));
+    await press('2');
+    await press('s');
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(heading().textContent).toBe('Paint the gate?');
+    await act(async () => finish());
+    expect(heading().textContent).toBe('Move the shed?');
+  });
+
+  it('keeps a card that could not be sent and says why', async () => {
+    deal([gate], { onAnswer: () => Promise.reject(new Error('this question has changed')) });
+    await click(button(/^Yes/));
+    expect(screen.getByRole('alert').textContent).toBe('Not sent: this question has changed');
+    expect(heading().textContent).toBe('Paint the gate?');
+    deal([shed], { onAnswer: () => Promise.reject('offline') });
+  });
+
+  it('drops a card the host takes away, and deals a reworded one afresh', async () => {
+    const view = deal([tools, gate]);
+    await click(screen.getByRole('checkbox', { name: /Saw/ }));
+    view.deal([{ ...tools, version: '2' }, gate]);
+    expect((screen.getByRole('checkbox', { name: /Saw/ }) as HTMLInputElement).checked).toBe(false);
+    view.deal([gate]);
+    expect(heading().textContent).toBe('Paint the gate?');
+  });
+
+  it('closes on Escape, on the button and on a click outside', async () => {
+    for (const shut of [
+      () => press('Escape'),
+      () => click(button(/^Close$/)),
+      () => click(screen.getByRole('dialog')),
+    ]) {
+      const { onClose } = deal([gate]);
+      await shut();
+      expect(onClose).toHaveBeenCalledTimes(1);
+      document.body.innerHTML = '';
+    }
+  });
+
+  it('moves cards in only for people who have not asked for less motion', () => {
+    const card = () => document.querySelector<HTMLElement>('.deck__card');
+    deal([gate]);
+    expect(card()?.dataset.motion).toBe('slide');
+    document.body.innerHTML = '';
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    deal([gate]);
+    expect(card()?.dataset.motion).toBeUndefined();
+  });
+});
