@@ -175,6 +175,9 @@ test('says when the program or model is missing', async (t) => {
     (await ownServer.post(undefined, { 'x-jarvis-live': 'draft' }))[1].error,
     /whisper-server is missing\. Check JARVIS_WHISPER_SERVER_BIN\.$/,
   );
+  const emptyModel = await setup(t, { model: false });
+  await fs.writeFile(path.join(emptyModel.dir, 'models', 'ggml-large-v3-turbo-q5_0.bin'), '');
+  assert.match((await emptyModel.post())[1].error, /the speech model is missing/);
   // Silence is asked first, to find this out before anything is said.
   assert.equal((await noModel.post(toWav(pcm(1600, 0))))[0], 503);
 });

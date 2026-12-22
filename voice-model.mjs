@@ -15,6 +15,7 @@ import { MODEL } from './dictate.mjs';
 const REVISION = '5359861c739e955e79d9a303bcbc70fb988958b1';
 const SHA256 = '394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2';
 const BYTES = 574_041_195;
+const STALE_MS = 10 * 60_000; // a download writes all the time, so a part this old was abandoned
 export const MODEL_URL = `https://huggingface.co/ggerganov/whisper.cpp/resolve/${REVISION}/${path.basename(MODEL)}`;
 
 /**
@@ -29,6 +30,7 @@ export async function fetchModel({
   sha256 = SHA256,
   bytes = BYTES,
   log = console.log,
+  now = Date.now,
 } = {}) {
   if (env.JARVIS_WHISPER_MODEL)
     throw new Error('JARVIS_WHISPER_MODEL is set, so Jarvis reads the model from there. Unset it to use this one.');
@@ -36,11 +38,15 @@ export async function fetchModel({
   const folder = path.dirname(file);
   await createChannel({ dir }).read(); // makes the private folder, and refuses one inside a git repository
   await fs.mkdir(folder, { recursive: true, mode: 0o700 });
-  // What a download that was stopped left behind.
-  for (const name of await fs.readdir(folder))
-    if (name.startsWith(`${path.basename(file)}.part`)) await fs.rm(path.join(folder, name), { force: true });
+  // What a download that was stopped left behind. One still being written belongs to another run.
+  for (const name of await fs.readdir(folder)) {
+    if (!name.startsWith(`${path.basename(file)}.part`)) continue;
+    const left = path.join(folder, name);
+    if (now() - (await fs.stat(left)).mtimeMs > STALE_MS) await fs.rm(left, { force: true });
+  }
   const there = await fs.stat(file).catch(() => null);
-  if (there?.isFile() && there.size === bytes) {
+  if (there && !there.isFile()) throw new Error(`${file} is not a file. Remove it, then run this again.`);
+  if (there?.size === bytes) {
     log(`The speech model is already there: ${file}`);
     return file;
   }
@@ -56,8 +62,8 @@ export async function fetchModel({
       transform(chunk, _encoding, done) {
         sum.update(chunk);
         got += chunk.length;
-        const now = Math.min(10, Math.floor((got * 10) / bytes));
-        if (now > tenths) log(`${(tenths = now) * 10}%`);
+        const done10 = Math.min(10, Math.floor((got * 10) / bytes));
+        if (done10 > tenths) log(`${(tenths = done10) * 10}%`);
         done(null, chunk);
       },
     });
