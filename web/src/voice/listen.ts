@@ -11,6 +11,7 @@ const DETECTED_SAMPLES = 512; // what the detector takes at a time, at 16 kHz
 const DETECTED_RATE = 16_000;
 const MOST_WAITING = 94; // about 3 s of sound the detector has not looked at yet: it cannot keep up
 const PREROLL_SECONDS = 0.5; // kept from before the voice is noticed, so its start is not cut off
+const LONGEST_LEAD_SECONDS = 3; // and at most this much more when short sounds came before it
 const OVER_JARVIS_SECONDS = 1; // the same while Jarvis speaks, when it takes longer to be sure
 const EARLY_SECONDS = 0.5; // silence after which the text is fetched, ahead of the end of the pause
 export const PAUSE_SECONDS = 1.1;
@@ -100,6 +101,8 @@ export function createListener({ send, events, detector: load, env = browser() }
   let peak = 0;
   let voiced = 0;
   let silence = 0; // seconds since the last voiced frame
+  let lead = 0; // seconds since the first voiced frame that no whole pause has followed
+  let era = 0; // the detector's answers about sound from an earlier one are dropped
   let hearing = false;
   let drafted = 0;
   let early: Promise<string> | null = null; // the text asked for during the pause
@@ -114,9 +117,17 @@ export function createListener({ send, events, detector: load, env = browser() }
   };
 
   function reset() {
-    blocks = []; // a new list: answers about the old one are dropped
+    era++;
     chances = [];
-    length = frame.length = peak = voiced = silence = drafted = 0;
+    frame.length = 0;
+    begin();
+  }
+
+  /** Listens for something new, which starts with `sound`. */
+  function begin(sound = new Float32Array()) {
+    blocks = [sound]; // a new list: guesses at the words of the old one are dropped
+    length = sound.length;
+    peak = voiced = silence = lead = drafted = 0;
     early = null;
     if (hearing) {
       hearing = false;
@@ -124,15 +135,22 @@ export function createListener({ send, events, detector: load, env = browser() }
     }
   }
 
-  function audio(): ArrayBuffer {
+  const frameSize = () =>
+    detector ? Math.ceil((rate * DETECTED_SAMPLES) / DETECTED_RATE) : Math.round(rate * FRAME_SECONDS);
+
+  function recorded(): Float32Array {
     const all = new Float32Array(length);
     let at = 0;
     for (const block of blocks) {
       all.set(block, at);
       at += block.length;
     }
-    return encodeWav(resample(all, rate));
+    return all;
   }
+
+  /** Where the sound starts that the detector has not judged yet. It may be the start of the next thing said. */
+  const judged = () => length - (detector ? Math.min(length, waiting * frameSize() + frame.length) : 0);
+  const audio = () => encodeWav(resample(recorded().subarray(0, judged()), rate));
 
   function request(wav: ArrayBuffer, kind: LiveKind): Promise<string> {
     asking++;
@@ -174,15 +192,16 @@ export function createListener({ send, events, detector: load, env = browser() }
 
   function finish() {
     const text = early ?? request(audio(), 'phrase');
-    early = null;
     events.utterance(text);
-    reset();
+    begin(recorded().slice(judged()));
   }
 
   function hear() {
     hearing = true;
     events.hearing(true);
   }
+
+  const pause = () => (detector ? DETECTED_PAUSE_SECONDS : PAUSE_SECONDS);
 
   /** One frame was speech, or was not. */
   function step(speech: boolean, seconds: number) {
@@ -192,6 +211,8 @@ export function createListener({ send, events, detector: load, env = browser() }
       early = null; // they carried on
     } else silence += seconds;
     if (hearing) return;
+    if (silence >= pause()) lead = 0;
+    else if (speech || lead) lead += seconds;
     if (voiced >= VOICED_FRAMES) hear();
     else if (silence > 0.3) voiced = peak = 0;
   }
@@ -211,14 +232,15 @@ export function createListener({ send, events, detector: load, env = browser() }
   }
 
   function judge(sound: Float32Array) {
-    const mine = blocks;
+    const mine = era;
     const asked = detector;
     if (++waiting > MOST_WAITING) return lose();
     judging = judging
       .then(() => (detector === asked ? asked?.speech(sound) : undefined))
       .then(
         (chance) => {
-          if (chance === undefined || stopped || detector !== asked || mine !== blocks) return;
+          waiting--;
+          if (chance === undefined || stopped || detector !== asked || mine !== era) return;
           if (!muted) {
             step(isSpeech(chance, voiced > 0), DETECTED_SECONDS);
             return decide();
@@ -230,22 +252,22 @@ export function createListener({ send, events, detector: load, env = browser() }
           hear();
         },
         () => {
+          waiting--;
           if (detector && detector === asked) lose();
         },
-      )
-      .finally(() => waiting--);
+      );
   }
 
   /** Sends what is due: the finished utterance, its text ahead of time, or a guess at the words so far. */
   function decide() {
     if (!hearing) {
-      const behind = detector ? waiting * DETECTED_SECONDS : 0; // not judged yet, so it may be speech
-      const kept = ((muted ? OVER_JARVIS_SECONDS : PREROLL_SECONDS) + behind) * rate;
+      const before = muted ? OVER_JARVIS_SECONDS : PREROLL_SECONDS + Math.min(lead, LONGEST_LEAD_SECONDS);
+      const kept = before * rate + length - judged(); // what is not judged yet may be speech too
       while (length - (blocks[0]?.length ?? 0) > kept) length -= blocks.shift()?.length ?? 0;
       return;
     }
-    const [soon, pause] = detector ? [DETECTED_EARLY_SECONDS, DETECTED_PAUSE_SECONDS] : [EARLY_SECONDS, PAUSE_SECONDS];
-    if (silence >= pause || length >= LONGEST_SECONDS * rate) return finish();
+    const soon = detector ? DETECTED_EARLY_SECONDS : EARLY_SECONDS;
+    if (silence >= pause() || length >= LONGEST_SECONDS * rate) return finish();
     if (silence >= soon) {
       if (!early) {
         early = request(audio(), 'phrase');
@@ -271,7 +293,7 @@ export function createListener({ send, events, detector: load, env = browser() }
     length += data.length;
     for (const sample of data) {
       frame.push(sample);
-      const size = detector ? Math.ceil((rate * DETECTED_SAMPLES) / DETECTED_RATE) : Math.round(rate * FRAME_SECONDS);
+      const size = frameSize();
       if (frame.length < size) continue;
       if (detector) judge(resample(Float32Array.from(frame), rate).slice(0, DETECTED_SAMPLES));
       else level(Math.sqrt(frame.reduce((sum, s) => sum + s * s, 0) / size));

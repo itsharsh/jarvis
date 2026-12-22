@@ -51,6 +51,12 @@ function setup(send = vi.fn(words), detector?: () => Promise<Detector>) {
   return { listener, events, send, feed, track, context, phrases };
 }
 
+/** How many seconds of a recording are a tone, and how long it is. */
+const spoken = (wav: ArrayBuffer) => {
+  const samples = new Int16Array(wav.slice(44));
+  return { loud: samples.filter((s) => Math.abs(s) > 6000).length / RATE, all: samples.length / RATE };
+};
+
 describe('createListener', () => {
   it('hands on each thing said once a pause follows it', async () => {
     const t = setup();
@@ -77,6 +83,37 @@ describe('createListener', () => {
     await t.feed(PAUSE_SECONDS + 0.2);
     expect(t.events.utterance).toHaveBeenCalledTimes(1);
     expect(t.phrases()).toHaveLength(2);
+  });
+
+  it('keeps a short first word that a short gap follows, and not what came long before', async () => {
+    for (const detector of [undefined, async () => fakeDetector()]) {
+      for (const gap of [0.3, 0.4, 0.6]) {
+        const t = setup(undefined, detector);
+        await t.listener.start();
+        await tick();
+        await t.feed(0.1, 0.3); // a knock
+        await t.feed(3);
+        await t.feed(0.1, 0.3);
+        await t.feed(gap);
+        await t.feed(1, 0.3);
+        await t.feed(PAUSE_SECONDS + 0.2);
+        const { loud, all } = spoken(t.phrases()[0]?.[0] as ArrayBuffer);
+        expect(loud, `after ${gap} s`).toBeCloseTo(1.1, 1);
+        expect(all).toBeLessThan(3.5);
+      }
+    }
+  });
+
+  it('does not keep everything while knock follows knock', async () => {
+    const t = setup();
+    await t.listener.start();
+    for (let i = 0; i < 20; i++) {
+      await t.feed(0.1, 0.3);
+      await t.feed(0.5);
+    }
+    await t.feed(1, 0.3);
+    await t.feed(PAUSE_SECONDS + 0.2);
+    expect(spoken(t.phrases()[0]?.[0] as ArrayBuffer).all).toBeLessThan(6);
   });
 
   it('ignores a knock, and everything heard while muted', async () => {
@@ -234,6 +271,33 @@ describe('createListener', () => {
       await t.feed(1);
       expect(t.events.utterance).toHaveBeenCalledTimes(1);
       expect((t.phrases()[0]?.[0] as ArrayBuffer).byteLength).toBeGreaterThan(44 + 1.5 * RATE * 2);
+    });
+
+    it('keeps what the detector has not judged yet for the next thing said', async () => {
+      const quick = fakeDetector();
+      let behind = Promise.resolve();
+      let caughtUp!: () => void;
+      const t = await start({
+        ...quick,
+        speech: vi.fn(async (frame: Float32Array) => {
+          await behind;
+          return quick.speech(frame);
+        }),
+      });
+      await t.feed(1, 0.3);
+      behind = new Promise((r) => (caughtUp = r));
+      await t.feed(1); // the end of the first
+      await t.feed(1.5, 0.4); // and the start of the second, all still waiting
+      expect(t.events.utterance).not.toHaveBeenCalled();
+      caughtUp();
+      await tick();
+      expect(t.events.utterance).toHaveBeenCalledTimes(1);
+      expect(t.events.hearing.mock.calls).toEqual([[true], [false], [true]]);
+      await t.feed(1);
+      expect(t.events.utterance).toHaveBeenCalledTimes(2);
+      const [first, second] = t.phrases().map(([wav]) => spoken(wav));
+      expect(first?.loud).toBeCloseTo(1, 1); // none of the second is in the first
+      expect(second?.loud).toBeCloseTo(1.5, 1);
     });
 
     it('goes by loudness, and says so, when the detector does not load', async () => {
