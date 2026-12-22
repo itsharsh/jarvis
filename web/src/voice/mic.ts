@@ -14,7 +14,7 @@ const QUIET = 0.01; // RMS below this is never speech
 export const MIC_UNSUPPORTED =
   'This browser cannot use the microphone on this page. Open this page in Chrome, Edge or Safari on this computer.';
 export const MIC_BLOCKED =
-  'The microphone is blocked. Allow it for this page in the address bar, and for this browser in System Settings, Privacy & Security, Microphone; or open this page in Chrome.';
+  "The microphone is blocked. Allow it for this page, and for this browser in your system's privacy settings; or open this page in Chrome.";
 export const MIC_MISSING = 'No microphone was found. Connect one, then try again.';
 export const MIC_FAILED = 'Could not start the microphone. Close other apps that are using it, then try again.';
 

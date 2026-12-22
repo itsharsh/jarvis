@@ -154,7 +154,11 @@ export function createDictation({
   /** What is missing, and the one thing to do about it. */
   const fix = (bin, live) =>
     !bin
-      ? `${live ? 'whisper-server' : 'whisper-cli'} is missing. Install it with: brew install whisper-cpp`
+      ? `${live ? 'whisper-server' : 'whisper-cli'} is missing. ${
+          env[live ? 'JARVIS_WHISPER_SERVER_BIN' : 'JARVIS_WHISPER_BIN']
+            ? `Check ${live ? 'JARVIS_WHISPER_SERVER_BIN' : 'JARVIS_WHISPER_BIN'}.`
+            : 'Install whisper.cpp (on macOS: brew install whisper-cpp).'
+        }`
       : env.JARVIS_WHISPER_MODEL
         ? 'the speech model is missing. Check JARVIS_WHISPER_MODEL.'
         : 'the speech model is missing. In the Jarvis folder run: npm run voice:model (one download, about 570 MB).';

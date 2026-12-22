@@ -230,7 +230,7 @@
   transform: translateX(-50%);
   width: min(560px, calc(100% - 32px));
   max-height: 30%;
-  overflow: hidden;
+  overflow: auto; /* a long notice is never cut off */
   text-align: center;
   pointer-events: none;
 }

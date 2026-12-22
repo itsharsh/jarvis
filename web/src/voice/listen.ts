@@ -118,19 +118,20 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
 
   /**
    * A moment of silence loads the model now, so the first words are not kept waiting. It also finds out
-   * at once whether speech can be turned into text here (503: a program or the model is missing).
+   * at once whether speech can be turned into text here: 503 means a program or the model is missing,
+   * 403 that the page is older than the server and must be reloaded.
    */
   function warm() {
     const quiet = encodeWav(new Float32Array(1600));
-    const missing = (e: any) => e.status === 503;
+    const refused = (e: any) => e.status === 503 || e.status === 403;
     asking++;
     queue = queue
       .then(() => send(quiet, 'draft'))
       .catch((e: any) => {
-        if (!missing(e)) return; // busy or a hiccup: the first words will tell
-        live = false;
+        if (!refused(e)) return; // busy or a hiccup: the first words will tell
+        if (e.status === 503) live = false; // perhaps only the quick transcriber is missing
         return send(quiet).catch((again: any) => {
-          if (missing(again) && !stopped) events.unusable(again.message);
+          if (refused(again) && !stopped) events.unusable(again.message);
         });
       })
       .finally(() => asking--);

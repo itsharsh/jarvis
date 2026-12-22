@@ -159,13 +159,22 @@ test('says when the program or model is missing', async (t) => {
   ]);
   const ownModel = await setup(t, { env: { JARVIS_WHISPER_MODEL: '/nonexistent/model.bin' } });
   assert.match((await ownModel.post())[1].error, /the speech model is missing\. Check JARVIS_WHISPER_MODEL\.$/);
-  const noBin = await setup(t, { env: { JARVIS_WHISPER_BIN: '/nonexistent/whisper-cli' } });
+  const noBin = await setup(t, { bins: ['/nonexistent/whisper-cli'] });
   assert.deepEqual(await noBin.post(), [
     503,
     {
-      error: 'Voice is not set up on this computer: whisper-cli is missing. Install it with: brew install whisper-cpp',
+      error:
+        'Voice is not set up on this computer: whisper-cli is missing. Install whisper.cpp (on macOS: brew install whisper-cpp).',
     },
   ]);
+  // A path set by hand is not fixed by installing anything.
+  const ownBin = await setup(t, { env: { JARVIS_WHISPER_BIN: '/nonexistent/whisper-cli' } });
+  assert.match((await ownBin.post())[1].error, /whisper-cli is missing\. Check JARVIS_WHISPER_BIN\.$/);
+  const ownServer = await setup(t, { env: { JARVIS_WHISPER_SERVER_BIN: '/nonexistent/whisper-server' } });
+  assert.match(
+    (await ownServer.post(undefined, { 'x-jarvis-live': 'draft' }))[1].error,
+    /whisper-server is missing\. Check JARVIS_WHISPER_SERVER_BIN\.$/,
+  );
   // Silence is asked first, to find this out before anything is said.
   assert.equal((await noModel.post(toWav(pcm(1600, 0))))[0], 503);
 });
@@ -257,7 +266,7 @@ test('live text keeps the same checks and says when the server is missing', asyn
     503,
     {
       error:
-        'Voice is not set up on this computer: whisper-server is missing. Install it with: brew install whisper-cpp',
+        'Voice is not set up on this computer: whisper-server is missing. Install whisper.cpp (on macOS: brew install whisper-cpp).',
     },
   ]);
   assert.deepEqual([audioContext('phrase', 32000), audioContext('draft', 32000 * 20)], [0, 1128]);

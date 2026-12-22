@@ -164,7 +164,7 @@ test('reports refusal, failures and an unusable page', async () => {
   assert.equal(micProblem(), MIC_UNSUPPORTED);
   // Each says what to do, not only what went wrong.
   assert.match(MIC_UNSUPPORTED, /Open this page in Chrome, Edge or Safari/);
-  assert.match(MIC_BLOCKED, /Allow it for this page.*Privacy & Security.*or open this page in Chrome/);
+  assert.match(MIC_BLOCKED, /Allow it for this page.*privacy settings.*or open this page in Chrome/);
   assert.match(MIC_MISSING, /Connect one/);
 });
 

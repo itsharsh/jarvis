@@ -133,6 +133,14 @@ describe('createListener', () => {
     expect(t.events.unusable).toHaveBeenCalledExactlyOnceWith('Voice is not set up');
   });
 
+  it('says so when the page is older than the server', async () => {
+    const stale = Object.assign(new Error('bad token; reload the page'), { status: 403 });
+    const t = setup(vi.fn(async () => Promise.reject(stale)));
+    await t.listener.start();
+    await tick();
+    expect(t.events.unusable).toHaveBeenCalledExactlyOnceWith('bad token; reload the page');
+  });
+
   it('carries on without live words when only those are missing', async () => {
     const missing = Object.assign(new Error('whisper-server is missing'), { status: 503 });
     const t = setup(vi.fn(async (_wav, kind?: string) => (kind ? Promise.reject(missing) : 'the words')));
