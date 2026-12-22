@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createListener, PAUSE_SECONDS } from './listen';
+import { MIC_BLOCKED, MIC_UNSUPPORTED } from './mic';
 
 const RATE = 16_000;
 const tick = () => new Promise((r) => setTimeout(r));
@@ -17,7 +18,7 @@ function setup(send = vi.fn(words)) {
     createMediaStreamSource: () => ({ connect: vi.fn() }),
     close: vi.fn(),
   };
-  const events = { hearing: vi.fn(), words: vi.fn(), utterance: vi.fn() };
+  const events = { hearing: vi.fn(), words: vi.fn(), utterance: vi.fn(), unusable: vi.fn() };
   const listener = createListener({
     send,
     events,
@@ -107,8 +108,8 @@ describe('createListener', () => {
   });
 
   it('says why the mic cannot be used', async () => {
-    const events = { hearing: vi.fn(), words: vi.fn(), utterance: vi.fn() };
-    await expect(createListener({ send: vi.fn(), events, env: {} }).start()).rejects.toThrow('cannot use');
+    const events = { hearing: vi.fn(), words: vi.fn(), utterance: vi.fn(), unusable: vi.fn() };
+    await expect(createListener({ send: vi.fn(), events, env: {} }).start()).rejects.toThrow(MIC_UNSUPPORTED);
     const refused = createListener({
       send: vi.fn(),
       events,
@@ -120,6 +121,39 @@ describe('createListener', () => {
         AudioWorkletNode: vi.fn() as never,
       },
     });
-    await expect(refused.start()).rejects.toThrow('permission was refused');
+    await expect(refused.start()).rejects.toThrow(MIC_BLOCKED);
+  });
+
+  it('says at once when this computer cannot turn speech into text', async () => {
+    const missing = Object.assign(new Error('Voice is not set up'), { status: 503 });
+    const t = setup(vi.fn(async () => Promise.reject(missing)));
+    await t.listener.start();
+    await tick();
+    expect(t.send.mock.calls.map(([, kind]) => kind)).toEqual(['draft', undefined]);
+    expect(t.events.unusable).toHaveBeenCalledExactlyOnceWith('Voice is not set up');
+  });
+
+  it('carries on without live words when only those are missing', async () => {
+    const missing = Object.assign(new Error('whisper-server is missing'), { status: 503 });
+    const t = setup(vi.fn(async (_wav, kind?: string) => (kind ? Promise.reject(missing) : 'the words')));
+    await t.listener.start();
+    await t.feed(1, 0.3);
+    await t.feed(PAUSE_SECONDS + 0.2);
+    expect(t.events.unusable).not.toHaveBeenCalled();
+    await expect(t.events.utterance.mock.calls[0]?.[0]).resolves.toBe('the words');
+    expect(t.send.mock.calls.map(([, kind]) => kind)).toEqual(['draft', undefined, undefined]);
+  });
+
+  it('does not give up over a hiccup, or after it was stopped', async () => {
+    const busy = setup(vi.fn(async () => Promise.reject(Object.assign(new Error('busy'), { status: 429 }))));
+    await busy.listener.start();
+    await tick();
+    expect(busy.send).toHaveBeenCalledTimes(1);
+    const missing = Object.assign(new Error('Voice is not set up'), { status: 503 });
+    const stopped = setup(vi.fn(async () => Promise.reject(missing)));
+    await stopped.listener.start();
+    stopped.listener.stop();
+    await tick();
+    expect([busy.events.unusable.mock.calls, stopped.events.unusable.mock.calls]).toEqual([[], []]);
   });
 });

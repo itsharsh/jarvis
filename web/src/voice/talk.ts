@@ -8,6 +8,7 @@ const ACK_MS = 10_000;
 const IDLE_MS = 120_000;
 const WAIT_MS = 600_000; // the longest it stays on for a reply that has not come
 export const IDLE_STOP = 'Stopped after 2 minutes of silence. Click Jarvis to talk again.';
+export const TYPE_INSTEAD = 'Open Conversation to type instead.';
 export const NO_VOICE = 'No on-device voice here, so replies are only shown.';
 
 /** What whisper makes up from noise. Compared without punctuation or capitals. */
@@ -224,6 +225,9 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
           report(mine);
         },
         utterance: (text) => void heard(mine, text),
+        unusable(reason) {
+          if (run === mine) stop(`${reason} ${TYPE_INSTEAD}`);
+        },
       }),
       speaking: false,
       hearing: false,
@@ -241,7 +245,7 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
     });
     mine.voice.start(); // inside the click, as browser speech requires; no brief
     mine.ears.start().catch((e: Error) => {
-      if (run === mine) stop(e.message);
+      if (run === mine) stop(`${e.message} ${TYPE_INSTEAD}`);
     });
     keys?.addEventListener('keydown', onKey);
     rest(mine);

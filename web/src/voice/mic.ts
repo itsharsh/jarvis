@@ -10,6 +10,24 @@ const FRAME_SECONDS = 0.03;
 const PAUSE_SECONDS = 0.6;
 const LONGEST_PHRASE_SECONDS = 20;
 const QUIET = 0.01; // RMS below this is never speech
+/** Why the microphone cannot be used, each with what to do about it. */
+export const MIC_UNSUPPORTED =
+  'This browser cannot use the microphone on this page. Open this page in Chrome, Edge or Safari on this computer.';
+export const MIC_BLOCKED =
+  'The microphone is blocked. Allow it for this page in the address bar, and for this browser in System Settings, Privacy & Security, Microphone; or open this page in Chrome.';
+export const MIC_MISSING = 'No microphone was found. Connect one, then try again.';
+export const MIC_FAILED = 'Could not start the microphone. Close other apps that are using it, then try again.';
+
+/** The message for a failed start. No error means the browser has no microphone API for this page. */
+export const micProblem = (error?: { name?: string }): string =>
+  !error
+    ? MIC_UNSUPPORTED
+    : error.name === 'NotAllowedError' || error.name === 'SecurityError'
+      ? MIC_BLOCKED
+      : error.name === 'NotFoundError'
+        ? MIC_MISSING
+        : MIC_FAILED;
+
 const LIVE_LOST = 'Live text is not working. The words appear when you stop.';
 
 export type MicState = 'idle' | 'starting' | 'recording' | 'transcribing' | 'error';
@@ -307,8 +325,7 @@ export function createMic({ send, live, onState = () => {}, env = browser() }: M
 
   async function start() {
     if (take) return;
-    if (!getUserMedia || !AudioContext || !AudioWorkletNode)
-      return report('error', { reason: 'This page cannot use the microphone' });
+    if (!getUserMedia || !AudioContext || !AudioWorkletNode) return report('error', { reason: micProblem() });
     const mine: Take = (take = {
       blocks: [],
       length: 0,
@@ -350,9 +367,7 @@ export function createMic({ send, live, onState = () => {}, env = browser() }: M
       release(mine);
       if (take !== mine) return;
       finish();
-      report('error', {
-        reason: e.name === 'NotAllowedError' ? 'Microphone permission was refused' : 'Could not start the microphone',
-      });
+      report('error', { reason: micProblem(e) });
     }
   }
 

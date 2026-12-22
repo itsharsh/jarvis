@@ -18,7 +18,7 @@ const MAX_PROMPT = 500;
 const WORDS = ['Jarvis', ...config.words];
 const BINS = ['/opt/homebrew/bin/whisper-cli', '/usr/local/bin/whisper-cli'];
 const SERVER_BINS = ['/opt/homebrew/bin/whisper-server', '/usr/local/bin/whisper-server'];
-const MODEL = path.join('models', 'ggml-large-v3-turbo-q5_0.bin');
+export const MODEL = path.join('models', 'ggml-large-v3-turbo-q5_0.bin');
 const TEMP = /^dictate-[\w-]+\.wav$/;
 const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 
@@ -151,6 +151,14 @@ export function createDictation({
     return null;
   }
 
+  /** What is missing, and the one thing to do about it. */
+  const fix = (bin, live) =>
+    !bin
+      ? `${live ? 'whisper-server' : 'whisper-cli'} is missing. Install it with: brew install whisper-cpp`
+      : env.JARVIS_WHISPER_MODEL
+        ? 'the speech model is missing. Check JARVIS_WHISPER_MODEL.'
+        : 'the speech model is missing. In the Jarvis folder run: npm run voice:model (one download, about 570 MB).';
+
   const server = createWhisperServer({ idleMs, timeoutMs });
   const language = () => env.JARVIS_WHISPER_LANG || 'en';
   const hintText = () =>
@@ -219,8 +227,7 @@ export function createDictation({
       const live = req.headers['x-jarvis-live'];
       const bin = live ? await findBin(env.JARVIS_WHISPER_SERVER_BIN, serverBins) : await findBin();
       if (!bin || !(await usable(model, constants.R_OK))) {
-        const missing = bin ? 'model' : live ? 'whisper-server' : 'whisper-cli';
-        return send(503, { error: `dictation not installed: ${missing} is missing` });
+        return send(503, { error: `Voice is not set up on this computer: ${fix(bin, live)}` });
       }
       if (!live && !loud(pcm)) return send(200, { text: '' });
       if (busy) return send(429, { error: 'still transcribing the last recording' });

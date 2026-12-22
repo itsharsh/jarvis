@@ -1,5 +1,14 @@
 # Jarvis: talking and answering in the console
 
+## Set up, once
+
+Speech is turned into text on this computer, so it needs two things that Jarvis does not bring with it:
+
+1. `brew install whisper-cpp` (macOS): the programs.
+2. `npm run voice:model`: the speech model, one download of about 570 MB from whisper.cpp's own page on Hugging Face, checked against a fixed checksum, kept in the data folder under `models/`. It is the only thing here that downloads anything.
+
+Until both are there, a click on Jarvis says which one is missing and what to run, and stops; typing in Conversation always works. The same goes for a microphone that is blocked, missing or not offered by the browser: the page says why and what to do. It needs a browser with a microphone for this page: Chrome, Edge or Safari on this computer. An app's built-in browser may refuse the microphone; open the page in Chrome then.
+
 ## Talking with Jarvis
 
 Click the Jarvis orb and speak. After a pause of about a second what you said is sent by itself as a `message`, and
