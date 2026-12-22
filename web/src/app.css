@@ -1,0 +1,277 @@
+/* Page shell: the bar on top and the map below it. */
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.app__main {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.app__map {
+  position: relative;
+  height: 100%;
+}
+
+/* Keep the bar, with its voice state, in view beside an open panel. */
+@media (min-width: 701px) {
+  .app__main .side-panel {
+    position: absolute;
+  }
+}
+
+/* One slim line at every width: when it is tight the name gives way first, then what is working.
+   What needs you is always written in full. */
+.top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  height: var(--bar);
+  padding: 0 var(--space-2) 0 var(--space-4);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+  font-size: var(--size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.top__words {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-4);
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-dim);
+}
+
+/* Cut short, it keeps its logo, and the whole name for a screen reader. */
+.top__title {
+  display: flex;
+  flex: 0 1000 auto;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 20px;
+  margin: 0;
+  color: var(--text);
+  font-size: var(--size-sm);
+  font-weight: 600;
+}
+
+.top__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top__needs {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.top__needs:hover,
+.top__needs[aria-pressed='true'] {
+  text-decoration-color: currentcolor;
+}
+
+.top__working {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.top__icons {
+  display: flex;
+  flex: none;
+  white-space: normal;
+}
+
+.top [data-tone='live'] {
+  color: var(--live);
+}
+
+.top [data-tone='waiting'] {
+  color: var(--waiting);
+}
+
+.top [data-tone='failed'] {
+  color: var(--failed);
+}
+
+.mic__level {
+  width: 40px;
+  height: 8px;
+  margin-right: var(--space-2);
+}
+
+.mic__live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-dim);
+  font-size: var(--size-sm);
+}
+
+.mic__reason {
+  color: var(--failed);
+  font-size: var(--size-sm);
+}
+
+/* On a phone the icons drop their numbers, which their tooltips still give. */
+@media (max-width: 699px) {
+  .top {
+    gap: var(--space-2);
+    padding: 0 var(--space-1) 0 var(--space-3);
+  }
+
+  .top__words {
+    gap: var(--space-2);
+  }
+
+  /* 44 px each while there is room. When there is not, the ones that only inform narrow first. */
+  .top__icons {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .top .bar-icon {
+    flex: 0 1000 auto;
+    width: 44px;
+    min-width: 24px;
+  }
+
+  .top .bar-icon[data-acts] {
+    flex-shrink: 1;
+  }
+
+  .top .bar-icon__button {
+    width: 100%;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .top .bar-icon__mark {
+    position: absolute;
+    top: 2px;
+    left: calc(50% + 1px);
+    min-width: 13px;
+    padding: 1px 3px;
+    font-size: 10px;
+  }
+
+  .top .bar-icon__count,
+  .top__more {
+    display: none;
+  }
+}
+
+/* On a narrow phone what needs you stays, with the logo for the name; its icon tells what is working. */
+@media (max-width: 599px) {
+  .top__words {
+    flex: 1 0 auto;
+  }
+
+  .top__name {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  .top__working {
+    display: none;
+  }
+}
+
+/* Room for 'Not connected': these were only true before the connection broke, and trying again needs one. */
+@media (max-width: 1023px) {
+  .top[data-offline] :is([data-tip='open'], [data-tip='cost'], [data-tip='board'], [data-tip='retry']) {
+    display: none;
+  }
+}
+
+/* A spoken conversation, under the orb. Clicks pass through to the map. */
+.talk {
+  position: absolute;
+  left: 50%;
+  bottom: 60px; /* above the map's buttons */
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 32px));
+  max-height: 30%;
+  overflow: hidden;
+  text-align: center;
+  pointer-events: none;
+}
+.talk p {
+  margin: 4px 0;
+}
+.talk__state {
+  font-weight: 600;
+}
+.talk__words {
+  font-size: 1.1rem;
+}
+.talk__reply {
+  opacity: 0.75;
+}
+
+/* What runs in the background, over everything. */
+.modal {
+  width: min(620px, calc(100vw - 2 * var(--space-4)));
+  max-width: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-2);
+  background: var(--surface);
+  box-shadow: var(--elevation-3);
+  color: inherit;
+}
+
+.modal::backdrop {
+  background: rgb(5 8 14 / 0.7);
+}
+
+.modal__box {
+  display: flex;
+  flex-direction: column;
+  max-height: min(80dvh, 720px);
+}
+
+.modal__body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-4) var(--space-5) var(--space-5);
+}
+
+.modal__body .list {
+  margin: 0;
+}
+
+.modal__facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  margin: var(--space-1) 0 0;
+}
+
+.modal__facts dt {
+  color: var(--text-dim);
+}
+
+.modal__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

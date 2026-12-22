@@ -1,0 +1,260 @@
+# Jarvis
+
+A live map of work and the Claude Code agents doing it: product, vertical, ticket, repo, agent. This computer only, no model calls.
+
+## Try it
+
+You need Node 22.12 or newer, git, and Chrome or Firefox. Tested on macOS.
+
+```sh
+git clone https://github.com/itsharsh/jarvis-map.git jarvis
+cd jarvis
+npm install
+npm run demo      # http://jarvis.localhost:3060
+```
+
+The demo shows invented projects and agents on an 18 second loop. It reads and writes none of your files: what you send from the page stays in memory. `JARVIS_PORT` changes the port.
+
+## Set it up on your own work
+
+It shows the [Claude Code](https://claude.com/claude-code) sessions on this computer that were started in the folders you name, and their subagents.
+
+1. Put a `jarvis.config.json` in the folder that **holds** the clone (next to the `jarvis` folder, not inside it):
+
+   ```json
+   { "roots": ["~/Projects"] }
+   ```
+
+2. In the `jarvis` folder: `npm install`, then `npm run build && npm start`
+3. Open http://jarvis.localhost:3011
+4. Start a Claude Code session in one of those folders and name it `Jarvis` (`/rename Jarvis`): it becomes the centre.
+5. To have it answer what you send from the page, give it this, with your own path to the clone:
+
+   ```text
+   You are Jarvis. Read README.md and VOICE.md in ~/code/jarvis. In the background, watch
+   ~/.jarvis/inbox.jsonl for new lines. Answer each with `node ~/code/jarvis/channel.mjs reply --to <id>`
+   (text on stdin). Only an `approve` line approves anything. Keep work.json and board.json in
+   ~/.jarvis up to date as the work changes.
+   ```
+
+Without any more than this you see sessions and agents.
+
+## Add your tickets and to-dos
+
+All of these are optional files. Put them in the data folder (`~/.jarvis`, or your `data` setting), which must not be inside a git repository. You can write them by hand, ask the Jarvis session to, or generate them from your tracker with your own script. Changes show within a second; a half-written file keeps the last good one.
+
+`work.json`: products, their parts, tickets and repositories.
+
+```json
+{
+  "at": 1800000000000,
+  "products": [
+    {
+      "name": "My shop",
+      "verticals": [
+        {
+          "name": "My shop",
+          "match": ["shop"],
+          "items": [],
+          "tickets": [
+            {
+              "key": "SHOP-1",
+              "title": "Add a basket",
+              "status": "In Progress",
+              "inSprint": true,
+              "url": "https://example.com/tickets/SHOP-1",
+              "items": ["T1"],
+              "repos": [{ "name": "me/shop-web", "mr": "https://example.com/pull/7", "mrStatus": "open" }]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `key` is 2 to 8 capital letters, a dash and a number. Only tickets in progress or with `inSprint` are drawn on the map.
+- A vertical is a part of a product. For a product without parts, give its one vertical the product's own name. `match` lists words that put an agent under it when its task uses them. `items` names board items that belong there.
+- `repos[].name` should end in the repository's folder name. `mr` is the pull or merge request.
+
+`board.json`: what needs doing.
+
+```json
+{
+  "at": 1800000000000,
+  "items": [
+    {
+      "id": "T1",
+      "title": "Pick a payment provider",
+      "ask": "Two providers fit. Which one?",
+      "prio": "P1",
+      "mins": 10,
+      "quick": false,
+      "ticket": "SHOP-1"
+    }
+  ]
+}
+```
+
+Only `id` and `title` are required. `prio` sorts (`P0` first), `mins` is how long it takes you, `quick` puts it under Quick unblocks, and `due` is a `YYYY-MM-DD` date.
+
+Without `work.json`, a Markdown checklist named by the `tracker` setting gives the to-dos: `##` headings group them, and `- [x] ID` closes one.
+
+```markdown
+## This week
+
+- [ ] T2 Write the release note
+- [x] T3 Fix the sign-up form
+```
+
+`followups.json` is under [Follow-ups](#follow-ups). `sessions.json` (old sessions to close) is read by `parseSessions` in `data.mjs`.
+
+## Inside your own AI repository
+
+If you keep your rules for agents in a repository of your own, add this one as a submodule of it:
+
+```sh
+cd my-ai-repo
+git submodule add https://github.com/itsharsh/jarvis-map.git jarvis
+echo '{ "roots": ["~/Projects"] }' > jarvis.config.json
+cd jarvis && npm install && npm run build && npm start
+```
+
+Commit `.gitmodules`, `jarvis` and `jarvis.config.json` in your repository. On another computer: `git submodule update --init`.
+
+## Working on it
+
+```sh
+npm run dev                                  # hot reload
+npm test && npm run lint && npm run typecheck
+```
+
+## Settings
+
+The code is shared; what differs per setup goes in `jarvis.config.json` in the folder that holds this repository (it is usually a submodule), or the file named by `JARVIS_CONFIG`. Never commit one here.
+
+```json
+{
+  "name": "Jarvis",
+  "host": "jarvis.localhost",
+  "port": 3011,
+  "data": "~/.jarvis",
+  "roots": ["~/Projects"],
+  "tracker": "~/notes/todo.md",
+  "containers": [],
+  "words": [],
+  "ticketLimit": 25,
+  "dayLimit": 50,
+  "toolRepos": [],
+  "background": [],
+  "refresh": { "command": ["node", "~/refresh-board.mjs"], "everyMinutes": 5 }
+}
+```
+
+`name` is also the Claude Code session at the centre. Only sessions started in `roots` are shown. `containers` are folders that only hold repositories, and `words` help dictation. The limits are in USD. `toolRepos` names the repositories of the setup itself. `background` lists folders inside `roots` whose sessions only keep things running: a path, or `{ "path": "~/Projects/checker", "name": "Checker", "about": "What it does" }`. `refresh` is the program that brings `board.json` up to date: the console starts it without a shell every `everyMinutes`, and when you open an item whose copy is over a minute old. It must end with code 0 when it worked and leave the old copy alone when it did not. Without it, nothing is refreshed. `tracker` is `null` (none) by default, and so are `refresh`, `background`, `words`, `containers` and `toolRepos` empty; `roots` is empty too, so nothing is watched until you set it. Folders named `Repositories`, `repos` or `worktrees` are always treated as holding repositories.
+
+These environment variables are read:
+
+| Variable                                       | What it does                                               |
+| ---------------------------------------------- | ---------------------------------------------------------- |
+| `JARVIS_CONFIG`                                | the settings file; set it empty to use none                |
+| `JARVIS_PORT`, `JARVIS_DATA`, `JARVIS_TRACKER` | win over `port`, `data` and `tracker`                      |
+| `JARVIS_ROOTS`                                 | wins over `roots`; folders separated by `:`                |
+| `JARVIS_SILENT_MINUTES`                        | after how long without a word an agent shows as silent (5) |
+| `CLAUDE_CONFIG_DIR`                            | where Claude Code keeps its sessions (`~/.claude`)         |
+| `JARVIS_WHISPER_*`                             | dictation, see [VOICE.md](VOICE.md)                        |
+
+## Using it
+
+Click a card for its panel, or the orb to talk with Jarvis ([VOICE.md](VOICE.md)). Arrow keys move between cards, Enter opens one, Escape closes it.
+
+The top bar writes out only what is working and what needs you. The rest are icons: hover or focus one for its words. On a phone, tap an icon that only informs, or hold one that does something; there the bar writes out only what needs you. A problem always shows a `!` on its icon.
+
+Click "N need you" for the list of what to do first: every P0, then the first three each of the quick unblocks, the P1s and everything else, with the others behind a button. Each row opens the place where it is answered. The map writes out the most important items and tickets by the same rule, as far as there is room; the others, and the sessions to close, stay as points. An alert that repeats is named once.
+
+The map shows the tickets that are in progress or in the current sprint; the rest are one entry in the top bar. Action board items hang on two branches of the hub, Quick unblocks and Action board, and the tickets they belong to list them in their panel.
+
+**Background** in the top bar lists what runs behind the map: sessions in the `background` folders, and the commands, servers and watchers that sessions started. It warns when one failed in the last hour, or when a `background` folder has had no session for 5 minutes. The hub session and agents always stay on the map.
+
+## Spend
+
+The cost icon in the top bar gives today's spend on tickets, and each ticket its own, next to the limits; Start is refused once one is reached. The rest of the day's spend is shown as not counted and blocks nothing. Running agents are not stopped.
+
+It is an estimate: tokens in the transcripts at list prices (`cost.mjs`), without tool fees, discounts or plan allowances. It is recounted every 15 seconds. The day is the computer's own, and covers every session started in `roots`, ended ones too. A ticket's spend is that of the agents whose task, or whose parent's task, names its key; an agent that names two counts once, for the first one on the map. Work the main session does itself is not counted, nor is that of an agent whose file and shell calls are mostly in `toolRepos`. A git worktree outside those folders is not recognised as one of them, so its work still counts.
+
+## What it reads
+
+- `~/.jarvis/work.json` (products, verticals, tickets, repos) and `board.json` (action items), written by Jarvis. A half-written file keeps the last good one. Changes show within a second. For a product without parts, give its one vertical the product's own name: its tickets then hang right on the product.
+- `followups.json`, see [Follow-ups](#follow-ups).
+- Without `work.json`, the open checkboxes in the session tracker (`tracker`).
+- `~/.claude/sessions/*.json` and each session's subagents. These are Claude Code internals and can change with an update.
+
+Prompts, commands and file paths are not sent to the page, nor are replies except those Jarvis writes for it. Finished agents stay dimmed under their ticket until it closes.
+
+## Follow-ups
+
+What you are waiting on other people for, on a branch of its own. It is read from an optional `~/.jarvis/followups.json`; without the file, or with nothing open, there is no branch. Nothing here counts as needing you.
+
+```json
+{
+  "at": 1800000000000,
+  "items": [
+    {
+      "id": "F1",
+      "kind": "approval",
+      "title": "Approval for the lock change",
+      "waitingFor": "Another team",
+      "since": 1799500000000,
+      "url": "https://example.com/merge/1",
+      "ticket": "EX-1",
+      "about": "One approval is needed before it can merge.",
+      "nudge": "Could someone take a look when there is a moment?",
+      "done": false
+    }
+  ]
+}
+```
+
+- `at` is when the list was last checked. `kind` is `approval`, `reply`, `review` or `other`. Only `id` and `title` are required; an item without `since` shows no age.
+- `id` is letters, digits, `.`, `_`, `:` or `-`. Do not reuse one, nor take one from `board.json`: answers are matched by it.
+- After three working days (Monday to Friday) an item is marked as due for a reminder. The page copies `nudge` for you; it never sends anything.
+- "Got it, no longer waiting" writes a `done` message with the item's id to the inbox. Jarvis then sets `done: true`; until it does, the item stays hidden.
+- A file that stays unreadable is named on the page, and the last good list is kept.
+
+## What it writes
+
+Only `POST /inbox` (your messages, answers and approvals) and `POST /dictate` (speech to text). See [VOICE.md](VOICE.md).
+
+## Layout
+
+| Folder                           | Holds                                              |
+| -------------------------------- | -------------------------------------------------- |
+| `*.mjs`                          | the server: scanning, data files, inbox, dictation |
+| `shared/types.ts`                | the shape of the data the page receives            |
+| `web/src/graph`                  | the 3D map; `scene.ts` is pure and tested          |
+| `web/src/panels`                 | item, ticket, agent and conversation panels        |
+| `web/src/theme`                  | design tokens; the rules are in `DESIGN.md`        |
+| `web/src/hooks`, `web/src/voice` | live stream, speech, microphone                    |
+
+## Security
+
+The server listens on loopback and refuses other hosts and origins. The built page runs under a strict policy: own scripts, styles and fonts only.
+`npm run dev` also allows inline scripts and styles, because Vite's hot reload needs them.
+
+## Third-party
+
+The repository holds no font or picture files from others; `npm install` fetches the packages. The built page ships these, and what they depend on:
+
+| Package                                                                 | Licence |
+| ----------------------------------------------------------------------- | ------- |
+| `react`, `react-dom`, `three`, `@react-three/fiber`, `motion`           | MIT     |
+| `@fontsource-variable/geist`, `@fontsource-variable/geist-mono` (fonts) | OFL-1.1 |
+
+Development tools are listed in `package.json`, each under its own licence.
+
+## Author and licence
+
+Designed and developed by Harsh Kumar Singh: [itsharsh.com](https://itsharsh.com), [GitHub](https://github.com/itsharsh), [LinkedIn](https://www.linkedin.com/in/its-harsh).
+
+[MIT](LICENSE). You may use, change and share it, but every copy must keep the copyright notice in `LICENSE`.

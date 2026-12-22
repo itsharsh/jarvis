@@ -1,0 +1,49 @@
+import type { InboxMessage, Question, Snapshot } from '../../../shared/types';
+
+/** The longest text the server takes: MAX_TEXT in channel.mjs. */
+export const MAX_TEXT = 4000;
+
+/** The item or the ticket a panel is about. */
+export type Subject = { itemId: string; ticketKey?: undefined } | { ticketKey: string; itemId?: undefined };
+
+export const isAbout = (message: InboxMessage, subject: Subject): boolean =>
+  message.itemId === subject.itemId && message.ticketKey === subject.ticketKey;
+
+/** The answer already sent to a question: the server's, or else the newest one this page can see. */
+export function decisionOn({ sent }: Snapshot, subject: Subject, { id, answer }: Question): Question['answer'] {
+  if (answer) return answer;
+  return id ? sent.findLast((m) => m.type === 'decision' && m.questionId === id && isAbout(m, subject)) : undefined;
+}
+
+export function answerText({ optionId, text }: Pick<InboxMessage, 'optionId' | 'text'>, question?: Question): string {
+  const option = question?.options?.find((o) => o.id === optionId)?.label ?? optionId;
+  return [option, text].filter(Boolean).join(' ');
+}
+
+export function time(at: string): string {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+/** One line saying what a message was, in the words of the map. */
+export function describe(message: InboxMessage, { nodes, prepared, closing }: Snapshot): string {
+  const { type, text, itemId, questionId, action, agentId, ticketKey, sessionId, anyway } = message;
+  const id = itemId ?? ticketKey;
+  const about = nodes.find((n) => id && (n.itemId === id || n.ticketKey === id))?.label ?? id;
+  if (type === 'review' || type === 'close') {
+    const session = closing?.find((s) => s.id === sessionId)?.title ?? `session ${sessionId}`;
+    if (type === 'review') return `Check for unfinished work: ${session}`;
+    return `Close session: ${session}${anyway ? ' (although the check found something)' : ''}`;
+  }
+  if (type === 'start') return `Start work: ${about ?? 'unnamed'}`;
+  if (type === 'move') return `Move to a ticket or the Action board: ${about ?? id}`;
+  if (type === 'drop') return `Drop: ${about ?? id}`;
+  if (type === 'done') return `Mark as done: ${about ?? 'unnamed'}`;
+  if (type === 'approve') return [`Approved for ${about}: ${action}`, text].filter(Boolean).join('\n');
+  if (type === 'decision') {
+    const question = prepared.find((p) => p.itemId === id)?.questions?.find((q) => q.id === questionId);
+    return [`${about}:`, questionId && question?.question, answerText(message, question)].filter(Boolean).join(' ');
+  }
+  if (agentId) return `To ${nodes.find((n) => n.agentId === agentId)?.label ?? agentId}: ${text ?? ''}`;
+  return about ? `${about}: ${text ?? ''}` : (text ?? '');
+}
