@@ -2,6 +2,7 @@ import type { Snapshot } from '../../shared/types';
 import { Deck } from './deck';
 import { answerCard, type JarvisCard } from './deckCards';
 import { Approval } from './panels/Approval';
+import { DocUpdate } from './panels/DocUpdate';
 import { MAX_TEXT } from './panels/text';
 import type { Send } from './panels/types';
 
@@ -24,8 +25,10 @@ export function QuickDecisions({ cards, snapshot, send, onClose }: Props) {
         if (!cards.length) document.querySelector<HTMLElement>('.top__needs')?.focus();
       }}
       onAnswer={(card, answer) => answerCard(card as JarvisCard, answer, send)}
-      renderExtra={(card) => {
-        const { itemId, subject, questionId } = card as JarvisCard;
+      renderExtra={(card, turn) => {
+        const { itemId, subject, questionId, doc } = card as JarvisCard;
+        // An action of the item itself waits in its panel: one approval on a card.
+        if (doc) return <DocUpdate subject={subject} question={doc} snapshot={snapshot} send={send} turn={turn} />;
         const prepared = snapshot.prepared.find((p) => p.itemId === itemId);
         if (!prepared?.action && !prepared?.draft) return null;
         return (

@@ -11,6 +11,22 @@ import {
   type DeckOption,
 } from './logic';
 
+interface ExtraProps {
+  card: Card;
+  render: DeckProps['renderExtra'];
+  busy: boolean;
+  onSubmit(card: Card, answer: () => Promise<void>): Promise<void>;
+}
+const Extra = ({ card, render, busy, onSubmit }: ExtraProps) =>
+  render?.(card, { busy, submit: (answer) => void onSubmit(card, answer) });
+
+/** How what the host shows on a card answers it: with the deck's own guards, and on to the next card. */
+export interface Turn {
+  busy: boolean;
+  /** Runs one answer at a time. Resolving removes the card; rejecting keeps it and shows why. */
+  submit(answer: () => Promise<void>): void;
+}
+
 export interface DeckProps {
   /** Open, unanswered cards. Leaving one out removes it from the deck. */
   cards: readonly Card[];
@@ -18,7 +34,7 @@ export interface DeckProps {
   onAnswer(card: Card, answer: DeckAnswer): Promise<void>;
   onClose(): void;
   /** Anything else the host shows on a card, below the answers. */
-  renderExtra?(card: Card): ReactNode;
+  renderExtra?(card: Card, turn: Turn): ReactNode;
   title?: string;
   /** The longest note `onAnswer` accepts. */
   maxNote?: number;
@@ -110,15 +126,20 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   const picked = (key && picks[key]) || [];
   const note = (key && notes[key]) || '';
   const multi = current?.kind === 'multi';
+  const custom = current?.kind === 'custom';
 
-  async function send(card: Card, ids: readonly string[]) {
+  function send(card: Card, ids: readonly string[]) {
     const answer = buildAnswer(card, ids, notes[cardKey(card)]);
-    if (!answer || sending.current) return;
+    if (answer) void submit(card, () => onAnswer(card, answer));
+  }
+
+  async function submit(card: Card, answer: () => Promise<void>) {
+    if (sending.current) return;
     sending.current = true;
     setBusy(true);
     setFailure(undefined);
     try {
-      await onAnswer(card, answer);
+      await answer();
       setAnswered((before) => new Set([...before, cardKey(card)]));
       setHeld(undefined);
     } catch (error) {
@@ -130,7 +151,7 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   }
 
   function choose(card: Card, option: DeckOption) {
-    if (card.kind !== 'multi') return void send(card, [option.id]);
+    if (card.kind !== 'multi') return send(card, [option.id]);
     const of_ = cardKey(card);
     setPicks((all) => {
       const before = all[of_] ?? [];
@@ -240,36 +261,43 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
                   })}
                 </div>
               )}
-              <textarea
-                className="composer__box"
-                aria-label={current.options ? 'Note (optional)' : 'Your answer'}
-                placeholder={current.options ? 'Note (optional), sent with your answer' : 'Your answer…'}
-                maxLength={maxNote}
-                value={note}
-                onChange={(event) => setNotes({ ...notes, [key]: event.target.value })}
-              />
+              {custom ? (
+                <Extra card={current} render={renderExtra} busy={busy} onSubmit={submit} />
+              ) : (
+                <textarea
+                  className="composer__box"
+                  aria-label={current.options ? 'Note (optional)' : 'Your answer'}
+                  placeholder={current.options ? 'Note (optional), sent with your answer' : 'Your answer…'}
+                  maxLength={maxNote}
+                  value={note}
+                  onChange={(event) => setNotes({ ...notes, [key]: event.target.value })}
+                />
+              )}
               <div className="row">
-                {(multi || !current.options) && (
+                {(multi || (!current.options && !custom)) && (
                   <button
                     type="button"
                     className="button button--primary"
                     disabled={busy || !buildAnswer(current, picked, note)}
-                    onClick={() => void send(current, picked)}
+                    onClick={() => send(current, picked)}
                   >
                     Send answer
                   </button>
                 )}
                 <button type="button" className="button" disabled={busy} onClick={skip}>
-                  Skip for now
+                  {custom ? 'Next card' : 'Skip for now'}
                 </button>
-                <span className="deck__keys dim small">{current.options ? '1–9 choose · ' : ''}S skip · Esc close</span>
+                <span className="deck__keys dim small">
+                  {current.options ? '1–9 choose · ' : ''}
+                  {custom ? 'S next card' : 'S skip'} · Esc close
+                </span>
               </div>
               {failure?.key === key && (
                 <p className="callout" role="alert">
                   Not sent: {failure.words}
                 </p>
               )}
-              {renderExtra?.(current)}
+              {!custom && <Extra card={current} render={renderExtra} busy={busy} onSubmit={submit} />}
             </article>
           ) : gone && card ? (
             <div className="deck__card" key={name}>

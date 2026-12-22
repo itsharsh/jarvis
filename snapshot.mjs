@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { KINDS } from './entry.mjs';
+import { DOC_ACTIONS, KINDS, checkQuestion } from './entry.mjs';
 import { closingNodes, closingSessions, filedFor } from './closing.mjs';
 import { config } from './config.mjs';
 import { budget, perTicket } from './cost.mjs';
@@ -29,9 +29,11 @@ const line = (v) =>
     .slice(0, 300);
 /** Tells one draft from the next, so an approval of an edited text still says which draft it was for. */
 const draftIdOf = (draft) => text(draft) && createHash('sha256').update(draft).digest('hex').slice(0, 16);
-/** Whether an inbox line approves this action for an item or ticket. */
+/** Whether an inbox line approves this action for an item or ticket. One with a target only publishes that text. */
 export const approves = (a, id, action) =>
-  a.type === 'approve' && (a.itemId ?? a.ticketKey) === id && a.action === action;
+  a.type === 'approve' && !a.target && (a.itemId ?? a.ticketKey) === id && a.action === action;
+/** Whether an inbox line publishes the text of this question, given that it is about its item. */
+const publishes = (a, q) => a.type === 'approve' && Boolean(a.target) && a.questionId === q.id;
 /** Whether an approval was given for this draft, as it is or edited. */
 const isFor = (a, draft) =>
   (a.text ?? '').trim() === (draft ?? '').trim() || (a.draftId && a.draftId === draftIdOf(draft));
@@ -305,11 +307,13 @@ export function readAnswers(items, answers) {
         return { ...q, answer: said({ at: settled.at, text: [moved, settled.text].filter(Boolean).join('. ') }) };
       const last = mine.findLast(
         (a) =>
-          a.type === 'decision' &&
-          // A line that names no question can only be trusted with an option of the only one asked.
-          (a.questionId ? a.questionId === q.id : list.length === 1 && q.options?.some((o) => o.id === a.optionId)),
+          publishes(a, q) ||
+          (a.type === 'decision' &&
+            // A line that names no question can only be trusted with an option of the only one asked.
+            (a.questionId ? a.questionId === q.id : list.length === 1 && q.options?.some((o) => o.id === a.optionId))),
       );
       if (!last) return q;
+      if (last.type === 'approve') return { ...q, answer: said({ ...last, optionId: 'publish' }) };
       // "Not sure" takes no side and takes back an earlier answer. It stands until the question is changed.
       if (last.maybe) return last.rev === q.rev ? { ...q, maybe: said(last) } : q;
       return { ...q, answer: said(last) };
@@ -330,20 +334,62 @@ const said = ({ at, optionId, optionIds, text: words }) =>
     text: text(words),
   });
 
+const CHANGED = 'Jarvis has changed this question; check it again';
+const ANSWERED = 'you have already answered this';
+
+/** Why a text cannot be published; nothing when all that was on the card is what is filed now. */
+export function refusePublish(items, answers, { itemId, ticketKey, questionId, rev, action, target }) {
+  const id = itemId ?? ticketKey;
+  const q = readAnswers({ [id]: items[id] }, answers)
+    .asked.get(id)
+    ?.find((x) => x.id === questionId);
+  const offered = q?.doc && q.options.some((o) => o.id === 'publish');
+  if (!offered || rev !== q.rev || action !== q.doc.action || target !== q.doc.target.url) return CHANGED;
+  return q.answer ? ANSWERED : undefined;
+}
+
 /** Why a decision does not fit what is asked now; nothing when it does. */
-export function refuseAnswer(items, { itemId, ticketKey, questionId, optionId, optionIds, maybe, rev }) {
+export function refuseAnswer(
+  items,
+  { itemId, ticketKey, questionId, optionId, optionIds, maybe, rev },
+  answers = [], // given to refuse a second word on a text that was published
+) {
   const ids = optionIds ?? (optionId ? [optionId] : []);
   if (!ids.length && !maybe && !rev && !questionId) return undefined; // words alone, about the item
   const list = questionsOf(items[itemId ?? ticketKey]) ?? [];
   const q = questionId ? list.find((x) => x.id === questionId) : list.length === 1 ? list[0] : undefined;
-  const changed = 'Jarvis has changed this question; check it again';
-  if (!q || (rev && rev !== q.rev)) return changed;
-  if (maybe) return q.kind === 'yesnomaybe' ? undefined : changed;
-  if (optionIds && q.kind !== 'multi') return changed;
-  // "maybe" is never a choice: it is sent as \`maybe: true\`.
-  const known = (id) => q.options?.some((o) => o.id === id) && !(q.kind === 'yesnomaybe' && id === 'maybe');
-  return ids.every(known) ? undefined : changed;
+  if (!q || (rev && rev !== q.rev)) return CHANGED;
+  if (answers.some((a) => (a.itemId ?? a.ticketKey) === (itemId ?? ticketKey) && publishes(a, q))) return ANSWERED;
+  if (maybe) return q.kind === 'yesnomaybe' ? undefined : CHANGED;
+  if (optionIds && q.kind !== 'multi') return CHANGED;
+  // "maybe" is never a choice: it is sent as \`maybe: true\`. Nor is "publish": it takes an approval.
+  const known = (id) =>
+    q.options?.some((o) => o.id === id) && !(q.kind === 'yesnomaybe' && id === 'maybe') && !(q.doc && id === 'publish');
+  return ids.every(known) ? undefined : CHANGED;
 }
+
+/** What a document update shows; nothing for any other question, or one written by hand that does not hold up. */
+function docOf(q) {
+  if (q.kind !== 'docupdate') return undefined;
+  try {
+    checkQuestion(q);
+  } catch {
+    return undefined;
+  }
+  const { target, current, proposed, note, place } = q;
+  return only({
+    target: { title: target.title, url: target.url },
+    current,
+    proposed: proposed.replace(/\r\n?/g, '\n'), // as a text box shows it, so what is sent is what was seen
+    note,
+    place,
+    action: `${DOC_ACTIONS.publish} to “${target.title}”`,
+  });
+}
+
+const docOptions = ({ actions = Object.keys(DOC_ACTIONS) }) => ({
+  options: actions.map((id) => ({ id, label: DOC_ACTIONS[id] })),
+});
 
 /** One `question` on the entry itself, or several in `questions`; each is told apart by its id or its words. */
 function questionsOf(item) {
@@ -351,14 +397,16 @@ function questionsOf(item) {
   const list = [item, ...(Array.isArray(item.questions) ? item.questions : [])].filter((q) => text(q?.question));
   if (!list.length) return undefined;
   return list.map((q) => {
-    const kind = q.kind !== 'choice' && KINDS.includes(q.kind) ? q.kind : undefined;
+    const doc = docOf(q);
+    const kind = !['choice', 'docupdate'].includes(q.kind) && KINDS.includes(q.kind) ? q.kind : undefined;
     const asked = only({
       id: line(String((q !== item && q.id) || q.question)),
       question: q.question,
       context: text(q.context),
       kind,
       unblocks: q.unblocks === true || undefined,
-      options: optionsOf(kind === 'yesno' || kind === 'yesnomaybe' ? fixedOptions(q, kind) : q),
+      doc,
+      options: optionsOf(doc ? docOptions(q) : kind === 'yesno' || kind === 'yesnomaybe' ? fixedOptions(q, kind) : q),
     });
     // Tells one wording from the next, so that an answer is never taken for words the user did not see.
     const rev = createHash('sha256')

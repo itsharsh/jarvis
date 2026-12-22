@@ -95,13 +95,15 @@
   text-transform: uppercase;
 }
 
-.panel a {
+.panel a,
+.deck__card a {
   color: var(--accent);
   text-underline-offset: 3px;
   overflow-wrap: anywhere;
 }
 
-.panel a:hover {
+.panel a:hover,
+.deck__card a:hover {
   color: var(--accent-strong);
 }
 
@@ -405,6 +407,10 @@
 
 .composer__box::placeholder {
   color: var(--text-dim);
+}
+
+.composer__line {
+  min-height: 0;
 }
 
 .composer__keys {

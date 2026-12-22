@@ -1,10 +1,14 @@
-import type { InboxMessage, Question, Snapshot } from '../../../shared/types';
+import type { DocUpdate, InboxMessage, Question, Snapshot } from '../../../shared/types';
 
 /** The longest text the server takes: MAX_TEXT in channel.mjs. */
 export const MAX_TEXT = 4000;
 
 /** The item or the ticket a panel is about. */
 export type Subject = { itemId: string; ticketKey?: undefined } | { ticketKey: string; itemId?: undefined };
+
+/** A question about a text to publish. */
+export type DocQuestion = Question & { doc: DocUpdate };
+export const isDoc = (q: Question): q is DocQuestion => Boolean(q.doc);
 
 export const isAbout = (message: InboxMessage, subject: Subject): boolean =>
   message.itemId === subject.itemId && message.ticketKey === subject.ticketKey;

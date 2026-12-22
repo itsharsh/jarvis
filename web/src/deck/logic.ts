@@ -1,6 +1,7 @@
 /** Pure rules of the card deck: order, skipping, and what an answer says. No React, no host. */
 
-export type CardKind = 'choice' | 'yesno' | 'yesnomaybe' | 'multi';
+/** A `custom` card is answered through what the host shows on it. */
+export type CardKind = 'choice' | 'yesno' | 'yesnomaybe' | 'multi' | 'custom';
 
 export interface DeckOption {
   id: string;

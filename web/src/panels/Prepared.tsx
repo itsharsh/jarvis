@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import type { InboxMessage, Snapshot } from '../../../shared/types';
 import { Approval } from './Approval';
 import { Composer } from './Composer';
+import { DocUpdate } from './DocUpdate';
 import { QuestionForm } from './QuestionForm';
 import { SendNote } from './SendNote';
 import { dispatch, useLatest } from './store';
-import { decisionOn, type Subject } from './text';
+import { decisionOn, isDoc, type Subject } from './text';
 import type { Send } from './types';
 
 interface Props {
@@ -35,9 +36,13 @@ export function Prepared({ subject, snapshot, send, mic, empty }: Props) {
 
   return (
     <>
-      {questions.map((q) => (
-        <QuestionForm key={q.id ?? ''} subject={subject} question={q} snapshot={snapshot} send={send} mic={mic} />
-      ))}
+      {questions.map((q) =>
+        isDoc(q) ? (
+          <DocUpdate key={`${id}/${q.id}`} subject={subject} question={q} snapshot={snapshot} send={send} />
+        ) : (
+          <QuestionForm key={q.id ?? ''} subject={subject} question={q} snapshot={snapshot} send={send} mic={mic} />
+        ),
+      )}
       {prepared && asks && <Approval subject={subject} prepared={prepared} send={send} quiet={waiting} />}
       {!questions.length && !asks && <p className="empty">{empty}</p>}
       {/* An open question has its own box, which takes notes too. */}

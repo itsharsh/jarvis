@@ -87,9 +87,13 @@ export function closingSessions({ sessions, questions, answers = [], items = {},
           question: question?.question,
           context: question?.context,
           kind: question?.kind === 'multi' ? 'multi' : undefined,
-          // A session is decided here and now, so "not sure" is not offered in it.
+          // A session is decided here and now, so "not sure" is not offered in it. Nor is publishing: it is an approval.
           options:
-            question?.kind === 'yesnomaybe' ? question.options.filter((o) => o.id !== 'maybe') : question?.options,
+            question?.kind === 'yesnomaybe'
+              ? question.options.filter((o) => o.id !== 'maybe')
+              : question?.doc
+                ? question.options.filter((o) => o.id !== 'publish')
+                : question?.options,
           action: text(items[itemId]?.action),
           decision,
         }),
