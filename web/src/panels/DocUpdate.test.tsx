@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Question, Snapshot } from '../../../shared/types';
 import { SETTLE_MS } from '../deck';
 import { deckCards } from '../deckCards';
@@ -21,12 +21,13 @@ beforeAll(() => {
   };
 });
 
-let waited = 0;
-const now = Date.now.bind(Date);
+// The clock stands still unless a test waits, so a slow run cannot outlast the guard.
+const wait = () => vi.advanceTimersByTime(SETTLE_MS);
 beforeEach(() => {
   sessionStorage.clear();
-  vi.spyOn(Date, 'now').mockImplementation(() => now() + waited);
+  vi.useFakeTimers({ toFake: ['Date'] });
 });
+afterEach(() => void vi.useRealTimers());
 
 const url = 'http://wiki.example/garden-guide';
 const action = 'Publish this text to “Garden guide”';
@@ -66,7 +67,7 @@ const Panel = ({ data, send }: { data: Snapshot; send: Send }) => (
 const rush = (name: string, detail = 1) =>
   act(async () => void fireEvent.click(screen.getByRole('button', { name }), { detail }));
 const click = (name: string) => {
-  waited += SETTLE_MS;
+  wait();
   return rush(name);
 };
 const box = (name: string) => screen.getByRole('textbox', { name }) as HTMLInputElement;
@@ -125,7 +126,7 @@ describe.each([
     const { send, finish } = heldSend();
     render(<Page data={asking(trays)} send={send} />);
     await rush('Publish this text');
-    waited += SETTLE_MS;
+    wait();
     await rush('Publish this text', 2);
     expect(send).not.toHaveBeenCalled();
     await rush('Publish this text');
@@ -232,7 +233,7 @@ describe('after the answer', () => {
   it('moves the focus to what was sent, unless it is elsewhere by then', async () => {
     const { send, finish } = heldSend();
     const view = render(<Panel data={asking(trays)} send={send} />);
-    waited += SETTLE_MS;
+    wait();
     screen.getByRole('button', { name: 'Publish this text' }).focus();
     await rush('Publish this text');
     await act(async () => finish());
