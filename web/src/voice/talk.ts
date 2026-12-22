@@ -228,6 +228,11 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
         unusable(reason) {
           if (run === mine) stop(`${reason} ${TYPE_INSTEAD}`);
         },
+        notice(text) {
+          if (run !== mine) return;
+          mine.notice = text;
+          report(mine);
+        },
       }),
       speaking: false,
       hearing: false,

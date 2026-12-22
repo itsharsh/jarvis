@@ -23,6 +23,8 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
+  '.wasm': 'application/wasm', // the voice detector: its runtime and its model
+  '.onnx': 'application/octet-stream',
 };
 /** A second start for the same thing this soon is a double click, not a new request. */
 const START_AGAIN_MS = 60_000;
@@ -35,10 +37,14 @@ const headers = (csp) => ({
   'cross-origin-resource-policy': 'same-origin',
   'content-security-policy': `default-src 'none'; ${csp}; ${LOCKED}`,
 });
-const HEADERS = headers("script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'");
+// 'wasm-unsafe-eval' lets the page compile WebAssembly, which the voice detector is, and nothing more: a script
+// still has to be a file from this server, and eval, inline and blob: scripts stay refused.
+const HEADERS = headers(
+  "script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'",
+);
 // Vite's hot reload injects inline scripts and styles. Only used by `npm run dev`.
 const DEV_HEADERS = headers(
-  "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'",
+  "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self'",
 );
 
 // Refusing unknown hosts and other sites stops a web page from reading this through the browser.
@@ -257,7 +263,7 @@ export function createConsole({
       return res
         .writeHead(200, {
           ...HEADERS,
-          'content-type': /^image\/(png|x-icon)$/.test(type) ? type : `${type}; charset=utf-8`,
+          'content-type': /^(image\/(png|x-icon)|application\/.*)$/.test(type) ? type : `${type}; charset=utf-8`,
         })
         .end(body);
     return res.writeHead(404, HEADERS).end(url === '/' ? 'The page is not built yet. Run: npm run build' : '');

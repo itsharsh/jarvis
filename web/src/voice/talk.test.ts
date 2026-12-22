@@ -187,4 +187,14 @@ describe('createTalk', () => {
     expect([t.ears.stop.mock.calls.length, t.voice.stop.mock.calls.length]).toEqual([1, 1]);
     expect(TYPE_INSTEAD).toBe('Open Conversation to type instead.');
   });
+
+  it('shows what the listener has to tell, and goes on', () => {
+    const t = setup();
+    t.talk.toggle();
+    t.events().notice('Going by loudness');
+    expect(t.last()).toMatchObject({ state: 'listening', notice: 'Going by loudness' });
+    t.talk.stop();
+    t.events().notice('Too late');
+    expect(t.last().notice).toBe('');
+  });
 });

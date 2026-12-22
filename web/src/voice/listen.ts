@@ -2,16 +2,36 @@
 // text once a pause follows it. It never sends anything itself.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the browser audio parts are loose on purpose, so tests can pass small fakes */
 import { encodeWav, micProblem, resample, type LiveKind, type MicEnv } from './mic';
+import { FRAME_SECONDS as DETECTED_SECONDS, interrupts, isSpeech } from './speech';
 
 const FRAME_SECONDS = 0.03;
 const QUIET = 0.01; // RMS below this is never speech
 const VOICED_FRAMES = 5; // about 0.15 s of voice: a click or a knock is shorter
+const DETECTED_SAMPLES = 512; // what the detector takes at a time, at 16 kHz
+const DETECTED_RATE = 16_000;
+const MOST_WAITING = 94; // about 3 s of sound the detector has not looked at yet: it cannot keep up
 const PREROLL_SECONDS = 0.5; // kept from before the voice is noticed, so its start is not cut off
+const OVER_JARVIS_SECONDS = 1; // the same while Jarvis speaks, when it takes longer to be sure
 const EARLY_SECONDS = 0.5; // silence after which the text is fetched, ahead of the end of the pause
 export const PAUSE_SECONDS = 1.1;
+// The detector is not fooled by a soft word or by noise, so it can wait less and still not cut anyone off.
+const DETECTED_EARLY_SECONDS = 0.3;
+export const DETECTED_PAUSE_SECONDS = 0.8;
 const LONGEST_SECONDS = 45;
 const DRAFT_SECONDS = 1;
 const ECHO_SECONDS = 0.3; // still ignored after Jarvis stops, while the room rings
+
+export const NO_DETECTOR =
+  'Voice detection is not working, so Jarvis goes by loudness: speak in a quiet place, and click to interrupt.';
+
+/** Tells speech from other sounds, on this computer. */
+export interface Detector {
+  /** How likely it is, 0 to 1, that the next 512 samples at 16 kHz are speech. */
+  speech(frame: Float32Array): Promise<number>;
+  /** Forgets what came before. */
+  reset(): void;
+  release(): void;
+}
 
 export interface ListenEvents {
   /** The person started or stopped speaking. */
@@ -22,11 +42,15 @@ export interface ListenEvents {
   utterance(text: Promise<string>): void;
   /** This computer cannot turn speech into text. `reason` says what is missing and what to do. */
   unusable(reason: string): void;
+  /** Something to tell the person while listening goes on. */
+  notice(text: string): void;
 }
 
 export interface ListenOptions {
   send: (wav: ArrayBuffer, kind?: LiveKind) => Promise<string>;
   events: ListenEvents;
+  /** Loaded once the mic is on. Without it, or when it fails, loudness decides. */
+  detector?: () => Promise<Detector>;
   env?: MicEnv;
 }
 
@@ -35,8 +59,11 @@ export interface Listener {
   start(): Promise<void>;
   /** Releases the microphone at once. Nothing is reported afterwards. */
   stop(): void;
-  /** While on, what the microphone picks up is thrown away: Jarvis is speaking. */
-  mute(on: boolean): void;
+  /**
+   * While on, what the microphone picks up is thrown away: Jarvis is speaking. With `interruptible`,
+   * someone clearly talking over it is still heard and ends the mute. That needs the detector.
+   */
+  mute(on: boolean, interruptible?: boolean): void;
 }
 
 function browser(): MicEnv {
@@ -49,10 +76,11 @@ function browser(): MicEnv {
   };
 }
 
-export function createListener({ send, events, env = browser() }: ListenOptions): Listener {
+export function createListener({ send, events, detector: load, env = browser() }: ListenOptions): Listener {
   const { getUserMedia, AudioContext, AudioWorkletNode, workletUrl = '/mic-worklet.js' } = env;
   let stopped = false;
   let muted = false;
+  let interruptible = false;
   let deaf = 0; // samples still to ignore
   let stream: any;
   let context: any;
@@ -61,6 +89,10 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
   let live = true; // the quick transcriber; false after it failed once
   let queue: Promise<unknown> = Promise.resolve(); // one request at a time
   let asking = 0;
+  let detector: Detector | null = null;
+  let judging: Promise<unknown> = Promise.resolve(); // the detector takes one frame at a time, in order
+  let waiting = 0;
+  let chances: number[] = []; // the detector's latest answers while Jarvis speaks
 
   let blocks: Float32Array[] = [];
   let length = 0;
@@ -73,6 +105,8 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
   let early: Promise<string> | null = null; // the text asked for during the pause
 
   const release = () => {
+    detector?.release();
+    detector = null;
     if (node) node.port.onmessage = null;
     stream?.getTracks().forEach((t: any) => t.stop());
     context?.close();
@@ -80,7 +114,8 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
   };
 
   function reset() {
-    blocks = [];
+    blocks = []; // a new list: answers about the old one are dropped
+    chances = [];
     length = frame.length = peak = voiced = silence = drafted = 0;
     early = null;
     if (hearing) {
@@ -144,44 +179,73 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
     reset();
   }
 
-  function level(value: number) {
-    const loud = value > Math.max(QUIET, peak * 0.1);
-    if (loud) {
-      peak = Math.max(peak, value);
+  function hear() {
+    hearing = true;
+    events.hearing(true);
+  }
+
+  /** One frame was speech, or was not. */
+  function step(speech: boolean, seconds: number) {
+    if (speech) {
       voiced++;
       silence = 0;
       early = null; // they carried on
-    } else silence += FRAME_SECONDS;
-    if (!hearing) {
-      if (voiced >= VOICED_FRAMES) {
-        hearing = true;
-        events.hearing(true);
-      } else if (silence > 0.3) voiced = peak = 0;
-    }
+    } else silence += seconds;
+    if (hearing) return;
+    if (voiced >= VOICED_FRAMES) hear();
+    else if (silence > 0.3) voiced = peak = 0;
   }
 
-  function take(data: Float32Array) {
-    if (stopped || muted) return;
-    if (deaf > 0) {
-      deaf -= data.length;
-      return;
-    }
-    blocks.push(data);
-    length += data.length;
-    const size = Math.round(rate * FRAME_SECONDS);
-    for (const sample of data) {
-      frame.push(sample);
-      if (frame.length === size) {
-        level(Math.sqrt(frame.reduce((sum, s) => sum + s * s, 0) / size));
-        frame.length = 0;
-      }
-    }
+  function level(value: number) {
+    const loud = value > Math.max(QUIET, peak * 0.1);
+    if (loud) peak = Math.max(peak, value);
+    step(loud, FRAME_SECONDS);
+  }
+
+  /** From here on loudness decides. */
+  function lose() {
+    detector?.release();
+    detector = null;
+    frame.length = 0;
+    if (!stopped) events.notice(NO_DETECTOR);
+  }
+
+  function judge(sound: Float32Array) {
+    const mine = blocks;
+    const asked = detector;
+    if (++waiting > MOST_WAITING) return lose();
+    judging = judging
+      .then(() => (detector === asked ? asked?.speech(sound) : undefined))
+      .then(
+        (chance) => {
+          if (chance === undefined || stopped || detector !== asked || mine !== blocks) return;
+          if (!muted) {
+            step(isSpeech(chance, voiced > 0), DETECTED_SECONDS);
+            return decide();
+          }
+          chances = [...chances.slice(-20), chance];
+          if (!interrupts(chances)) return;
+          muted = false;
+          chances = [];
+          hear();
+        },
+        () => {
+          if (detector && detector === asked) lose();
+        },
+      )
+      .finally(() => waiting--);
+  }
+
+  /** Sends what is due: the finished utterance, its text ahead of time, or a guess at the words so far. */
+  function decide() {
     if (!hearing) {
-      while (length - (blocks[0]?.length ?? 0) > PREROLL_SECONDS * rate) length -= blocks.shift()?.length ?? 0;
+      const kept = (muted ? OVER_JARVIS_SECONDS : PREROLL_SECONDS) * rate;
+      while (length - (blocks[0]?.length ?? 0) > kept) length -= blocks.shift()?.length ?? 0;
       return;
     }
-    if (silence >= PAUSE_SECONDS || length >= LONGEST_SECONDS * rate) return finish();
-    if (silence >= EARLY_SECONDS) {
+    const [soon, pause] = detector ? [DETECTED_EARLY_SECONDS, DETECTED_PAUSE_SECONDS] : [EARLY_SECONDS, PAUSE_SECONDS];
+    if (silence >= pause || length >= LONGEST_SECONDS * rate) return finish();
+    if (silence >= soon) {
       if (!early) {
         early = request(audio(), 'phrase');
         early.catch(() => {}); // reported by whoever is given it
@@ -192,6 +256,37 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
       void request(audio(), 'draft').then((text) => {
         if (!stopped && mine === blocks && text) events.words(text);
       });
+    }
+  }
+
+  function take(data: Float32Array) {
+    if (stopped || (muted && !(interruptible && detector))) return;
+    if (deaf > 0) {
+      deaf -= data.length;
+      return;
+    }
+    blocks.push(data);
+    length += data.length;
+    for (const sample of data) {
+      frame.push(sample);
+      const size = detector ? Math.ceil((rate * DETECTED_SAMPLES) / DETECTED_RATE) : Math.round(rate * FRAME_SECONDS);
+      if (frame.length < size) continue;
+      if (detector) judge(resample(Float32Array.from(frame), rate).slice(0, DETECTED_SAMPLES));
+      else level(Math.sqrt(frame.reduce((sum, s) => sum + s * s, 0) / size));
+      frame.length = 0;
+    }
+    if (!detector || !hearing) decide();
+  }
+
+  async function detect() {
+    try {
+      const loaded = await load?.();
+      if (!loaded) return;
+      if (stopped) return loaded.release();
+      detector = loaded;
+      frame.length = 0;
+    } catch {
+      lose();
     }
   }
 
@@ -214,6 +309,7 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
         context.createMediaStreamSource(stream).connect(node);
         node.connect(context.destination); // the worklet writes no output, so this stays silent
         warm();
+        void detect();
       } catch (e: any) {
         release();
         if (stopped) return;
@@ -224,10 +320,12 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
       stopped = true;
       release();
     },
-    mute(on) {
-      if (on && !muted) reset();
+    mute(on, overJarvis = false) {
+      if (on !== muted) reset();
+      if (on && !muted) detector?.reset();
       if (!on && muted) deaf = ECHO_SECONDS * rate;
       muted = on;
+      interruptible = overJarvis;
     },
   };
 }

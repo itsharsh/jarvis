@@ -279,7 +279,8 @@ async function serve(t, options) {
   const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-dist-'));
   fs.mkdirSync(path.join(distDir, 'assets'));
   const icons = ['icon.svg', 'favicon.ico', 'apple-touch-icon.png'];
-  for (const f of ['index.html', 'mic-worklet.js', 'private.txt', 'assets/index-a_1.js', ...icons])
+  const detector = ['assets/ort-a.b-1.wasm', 'assets/silero-1.onnx'];
+  for (const f of ['index.html', 'mic-worklet.js', 'private.txt', 'assets/index-a_1.js', ...detector, ...icons])
     fs.writeFileSync(path.join(distDir, f), f);
   const { handle, stop } = createConsole({ roots: ROOTS, tickMs: 20, distDir, ...options });
   const server = http.createServer(handle);
@@ -334,6 +335,8 @@ test('server streams names but no content, and serves only the built page', asyn
     ['/icon.svg', /^image\/svg\+xml/],
     ['/favicon.ico', /^image\/x-icon$/],
     ['/apple-touch-icon.png', /^image\/png$/],
+    ['/assets/ort-a.b-1.wasm', /^application\/wasm$/], // a charset would stop it from compiling as it streams
+    ['/assets/silero-1.onnx', /^application\/octet-stream$/],
   ]) {
     const icon = await ask(url);
     icon.resume();
@@ -345,9 +348,17 @@ test('server streams names but no content, and serves only the built page', asyn
   assert.equal(await code('/inbox', {}, 'POST'), 403);
   const page = await ask('/');
   page.resume();
-  assert.match(page.headers['content-security-policy'], /default-src 'none'; script-src 'self'; style-src 'self';/);
+  assert.match(
+    page.headers['content-security-policy'],
+    /default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self';/,
+  );
   assert.match(page.headers['content-security-policy'], /img-src 'self'/); // or the browser drops the tab icon
-  assert.doesNotMatch(page.headers['content-security-policy'], /unsafe/);
+  assert.match(page.headers['content-security-policy'], /connect-src 'self';/); // no other origin, for anything
+  // The one loosening is for WebAssembly: no eval, nothing inline, nothing made up in the page.
+  assert.doesNotMatch(
+    page.headers['content-security-policy'].replace("'wasm-unsafe-eval'", ''),
+    /unsafe|blob:|data:|https?:|\*/,
+  );
 
   for await (const [name, data] of events()) {
     if (name !== 'message') continue;

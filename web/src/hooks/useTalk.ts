@@ -22,7 +22,12 @@ export function useTalk(token: string, snapshot: Snapshot | null, send: Latest['
   const [talk] = useState(() =>
     createTalk({
       voice: (onState) => createVoice({ onState }),
-      listener: (events) => createListener({ events, send: (wav, kind) => postDictation(latest.token)(wav, kind) }),
+      listener: (events) =>
+        createListener({
+          events,
+          send: (wav, kind) => postDictation(latest.token)(wav, kind),
+          detector: async () => (await import('../voice/detector')).loadDetector(), // only now, it is large
+        }),
       send: (message) => latest.send(message),
       about: () => latest.about,
       onState: setUpdate,
