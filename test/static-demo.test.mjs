@@ -44,6 +44,8 @@ test('the static demo carries the story and the labels, and no way to a server',
   for (const want of ['og:title', 'og:description', 'og:image', 'twitter:card', 'og:image:alt', 'name="description"'])
     assert.ok(html.includes(want), `missing: ${want}`);
   assert.ok(html.includes('https://jarvis.itsharsh.com/og.png'));
+  for (const want of ['Want to build yours? Find the instructions here', 'https://itsharsh.com/treasure/jarvis'])
+    assert.equal(js.split(want).length, 2, `once in the demo: ${want}`);
   for (const file of ['og.png', 'icon.svg', 'favicon.ico']) assert.ok(files.includes(file), `missing: ${file}`);
   assert.ok(!files.includes('mic-worklet.js'));
 });
@@ -51,7 +53,8 @@ test('the static demo carries the story and the labels, and no way to a server',
 test('the normal build has the credit and none of the demo', async () => {
   const { js } = await built(normal, 'normal');
   assert.ok(js.includes('Developed by') && js.includes('/events'));
-  for (const never of ['Tide Clock', 'Demo, made-up projects']) assert.ok(!js.includes(never), never);
+  for (const never of ['Tide Clock', 'Demo, made-up projects', 'build yours', '/treasure/'])
+    assert.ok(!js.includes(never), never);
 });
 
 test('without JavaScript the page still says what it is, with no inline style or script', async () => {
