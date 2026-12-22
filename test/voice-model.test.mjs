@@ -69,10 +69,43 @@ test('replaces a model that is not whole, and clears what a stopped download lef
   await fs.writeFile(file, ''); // a zero-byte file is not the model
   await fs.writeFile(`${file}.part`, 'half');
   await fs.writeFile(`${file}.part-earlier`, 'half');
+  await fs.writeFile(`${file}.part-of-another-run`, 'half');
+  const hourAgo = new Date(Date.now() - 3_600_000);
+  for (const old of ['.part', '.part-earlier']) await fs.utimes(file + old, hourAgo, hourAgo);
   assert.equal(await run(answer(200, BODY)), file);
   assert.equal(asked.length, 1);
   assert.equal(await fs.readFile(file, 'utf8'), BODY);
+  // The part another run is still writing is left alone.
+  assert.deepEqual((await fs.readdir(folder)).sort(), [
+    path.basename(file),
+    `${path.basename(file)}.part-of-another-run`,
+  ]);
+});
+
+test('two runs at once both end with the whole model', async (t) => {
+  const { file, folder, run } = await setup(t);
+  const slow = async () =>
+    new Response(
+      new ReadableStream({
+        async start(controller) {
+          for (const piece of ['wei', 'ghts']) {
+            await new Promise((r) => setTimeout(r, 20));
+            controller.enqueue(new TextEncoder().encode(piece));
+          }
+          controller.close();
+        },
+      }),
+    );
+  assert.deepEqual(await Promise.all([run(slow), run(slow)]), [file, file]);
+  assert.equal(await fs.readFile(file, 'utf8'), BODY);
   assert.deepEqual(await fs.readdir(folder), [path.basename(file)]);
+});
+
+test('says so, before downloading, when something else has the model\u2019s name', async (t) => {
+  const { file, asked, answer, run } = await setup(t);
+  await fs.mkdir(file, { recursive: true });
+  await assert.rejects(run(answer(200, BODY)), /is not a file\. Remove it/);
+  assert.deepEqual(asked, []);
 });
 
 test('downloads nothing when the model is read from elsewhere, or the folder is in a git repository', async (t) => {

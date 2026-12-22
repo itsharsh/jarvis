@@ -146,6 +146,9 @@ export function createDictation({
       () => true,
       () => false,
     );
+  /** A model that can be read and holds something: an empty file is one that never arrived. */
+  const whole = async (file) =>
+    (await usable(file, constants.R_OK)) && (await fs.stat(file).then((s) => s.isFile() && s.size > 0));
   async function findBin(own = env.JARVIS_WHISPER_BIN, usual = bins) {
     for (const bin of own ? [own] : usual) if (await usable(bin, constants.X_OK)) return bin;
     return null;
@@ -230,7 +233,7 @@ export function createDictation({
       await ready;
       const live = req.headers['x-jarvis-live'];
       const bin = live ? await findBin(env.JARVIS_WHISPER_SERVER_BIN, serverBins) : await findBin();
-      if (!bin || !(await usable(model, constants.R_OK))) {
+      if (!bin || !(await whole(model))) {
         return send(503, { error: `Voice is not set up on this computer: ${fix(bin, live)}` });
       }
       if (!live && !loud(pcm)) return send(200, { text: '' });
