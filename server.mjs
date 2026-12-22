@@ -12,7 +12,7 @@ import { parseBoard, parseFollowups, parseSessions, parseWork } from './data.mjs
 import { createDictation } from './dictate.mjs';
 import { createRefresh } from './refresh.mjs';
 import { createScanner } from './scan.mjs';
-import { approves } from './snapshot.mjs';
+import { approves, refuseAnswer } from './snapshot.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -92,6 +92,12 @@ export function createConsole({
     if (type === 'move' || type === 'drop' || type === 'decision') {
       const acted = shown?.closing?.some((s) => s.items.some((i) => i.itemId === itemId && i.decision?.result));
       if (acted) return 'this answer has already been acted on';
+    }
+    if (type === 'decision') {
+      const { items } = await channel.read();
+      const settling = shown?.closing?.some((s) => !s.closed && s.items.some((i) => i.itemId === itemId));
+      if (entry.maybe && settling) return 'settle this in its session';
+      return refuseAnswer(items, entry);
     }
     if (type !== 'start' && type !== 'approve') return undefined;
     if (!shown) return 'still reading; try again in a moment';

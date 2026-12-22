@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { KINDS } from './entry.mjs';
 import { closingNodes, closingSessions, filedFor } from './closing.mjs';
 import { config } from './config.mjs';
 import { budget, perTicket } from './cost.mjs';
@@ -241,6 +242,9 @@ export function toSnapshot({
           ...shared(m),
           type: m.type,
           optionId: text(m.optionId),
+          optionIds: Array.isArray(m.optionIds) ? m.optionIds : undefined,
+          maybe: m.maybe === true ? true : undefined,
+          rev: text(m.rev),
           questionId: text(m.questionId),
           action: text(m.action),
           ticketKey: text(m.ticketKey),
@@ -272,6 +276,7 @@ export function withFiled(answers, sessionList, items = {}) {
         itemId: d.itemId,
         questionId: d.questionId ?? questionsOf(items[d.itemId])?.[0]?.id,
         optionId: d.optionId,
+        optionIds: d.optionIds,
         text: d.note,
         at: Number(d.at) || Date.parse(d.at) || 0,
       })),
@@ -293,20 +298,21 @@ export function readAnswers(items, answers) {
     if (typeof item !== 'object') continue;
     const mine = answers.filter((a) => (a.itemId ?? a.ticketKey) === itemId);
     const list = questionsOf(item);
-    const settled = mine.findLast((a) => a.type === 'decision' || SETTLED[a.type]);
+    const settled = mine.findLast((a) => (a.type === 'decision' && !a.maybe) || SETTLED[a.type]);
     const moved = settled && SETTLED[settled.type];
     const questions = list?.map((q) => {
-      const sent = moved
-        ? { at: settled.at, text: [moved, settled.text].filter(Boolean).join('. ') }
-        : mine.findLast(
-            (a) =>
-              a.type === 'decision' &&
-              // A line that names no question can only be trusted with an option of the only one asked.
-              (a.questionId ? a.questionId === q.id : list.length === 1 && q.options?.some((o) => o.id === a.optionId)),
-          );
-      return sent
-        ? { ...q, answer: only({ at: iso(sent.at), optionId: text(sent.optionId), text: text(sent.text) }) }
-        : q;
+      if (moved)
+        return { ...q, answer: said({ at: settled.at, text: [moved, settled.text].filter(Boolean).join('. ') }) };
+      const last = mine.findLast(
+        (a) =>
+          a.type === 'decision' &&
+          // A line that names no question can only be trusted with an option of the only one asked.
+          (a.questionId ? a.questionId === q.id : list.length === 1 && q.options?.some((o) => o.id === a.optionId)),
+      );
+      if (!last) return q;
+      // "Not sure" takes no side and takes back an earlier answer. It stands until the question is changed.
+      if (last.maybe) return last.rev === q.rev ? { ...q, maybe: said(last) } : q;
+      return { ...q, answer: said(last) };
     });
     asked.set(itemId, questions);
     const action = line(item.action);
@@ -316,19 +322,64 @@ export function readAnswers(items, answers) {
   return { asked, done };
 }
 
+const said = ({ at, optionId, optionIds, text: words }) =>
+  only({
+    at: iso(at),
+    optionId: text(optionId),
+    optionIds: Array.isArray(optionIds) ? optionIds : undefined,
+    text: text(words),
+  });
+
+/** Why a decision does not fit what is asked now; nothing when it does. */
+export function refuseAnswer(items, { itemId, ticketKey, questionId, optionId, optionIds, maybe, rev }) {
+  const ids = optionIds ?? (optionId ? [optionId] : []);
+  if (!ids.length && !maybe && !rev && !questionId) return undefined; // words alone, about the item
+  const list = questionsOf(items[itemId ?? ticketKey]) ?? [];
+  const q = questionId ? list.find((x) => x.id === questionId) : list.length === 1 ? list[0] : undefined;
+  const changed = 'Jarvis has changed this question; check it again';
+  if (!q || (rev && rev !== q.rev)) return changed;
+  if (maybe) return q.kind === 'yesnomaybe' ? undefined : changed;
+  if (optionIds && q.kind !== 'multi') return changed;
+  // "maybe" is never a choice: it is sent as \`maybe: true\`.
+  const known = (id) => q.options?.some((o) => o.id === id) && !(q.kind === 'yesnomaybe' && id === 'maybe');
+  return ids.every(known) ? undefined : changed;
+}
+
 /** One `question` on the entry itself, or several in `questions`; each is told apart by its id or its words. */
 function questionsOf(item) {
   if (!item || typeof item !== 'object') return undefined;
   const list = [item, ...(Array.isArray(item.questions) ? item.questions : [])].filter((q) => text(q?.question));
   if (!list.length) return undefined;
-  return list.map((q) =>
-    only({
+  return list.map((q) => {
+    const kind = q.kind !== 'choice' && KINDS.includes(q.kind) ? q.kind : undefined;
+    const asked = only({
       id: line(String((q !== item && q.id) || q.question)),
       question: q.question,
       context: text(q.context),
-      options: optionsOf(q),
+      kind,
+      unblocks: q.unblocks === true || undefined,
+      options: optionsOf(kind === 'yesno' || kind === 'yesnomaybe' ? fixedOptions(q, kind) : q),
+    });
+    // Tells one wording from the next, so that an answer is never taken for words the user did not see.
+    const rev = createHash('sha256')
+      .update(JSON.stringify([asked, item.action, item.draft]))
+      .digest('hex')
+      .slice(0, 16);
+    return { ...asked, rev };
+  });
+}
+
+/** A yes/no question brings its own options; the entry may only add a line to each. */
+function fixedOptions({ options, recommended }, kind) {
+  const given = Array.isArray(options) ? options : [];
+  const all = [['yes', 'Yes'], ['no', 'No'], ...(kind === 'yesnomaybe' ? [['maybe', 'Maybe, tell me more']] : [])];
+  return {
+    recommended,
+    options: all.map(([id, label]) => {
+      const own = given.find((o) => o?.id === id);
+      return { id, label, detail: own?.detail, recommended: id !== 'maybe' && own?.recommended };
     }),
-  );
+  };
 }
 
 /** Options may be plain strings or objects; `recommended` may name one, or be set on it. */

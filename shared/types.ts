@@ -88,7 +88,11 @@ export interface Question {
   question: string;
   context?: string;
   options?: { id: string; label: string; detail?: string; recommended?: boolean }[];
-  answer?: { at: string; optionId?: string; text?: string }; // what the user already sent
+  kind?: 'yesno' | 'yesnomaybe' | 'multi'; // absent: one of the options, or words
+  unblocks?: true; // agent work waits for this answer
+  rev?: string; // changes whenever the wording does; sent back with the answer
+  answer?: { at: string; optionId?: string; optionIds?: string[]; text?: string }; // what the user already sent
+  maybe?: { at: string; text?: string }; // the user asked for more; the question stays open
 }
 /** What Jarvis needs from the user about one item or ticket. */
 export interface PreparedItem {
@@ -108,6 +112,7 @@ export type Choice = 'option' | 'move' | 'drop';
 export interface ClosingDecision {
   choice: Choice;
   optionId?: string;
+  optionIds?: string[]; // several were picked
   note?: string;
   at: number;
   result?: string; // set once acted on; it can no longer be changed
@@ -196,6 +201,9 @@ export interface InboxMessage {
   text?: string;
   itemId?: string;
   optionId?: string;
+  optionIds?: string[]; // decision only: every option picked, for a `multi` question
+  maybe?: true; // decision only: not sure yet, tell me more. Never consent.
+  rev?: string; // decision only: the wording that was answered
   questionId?: string;
   action?: string; // approve only: the words the user saw
   draftId?: string; // approve only: the draft the user saw

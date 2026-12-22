@@ -31,7 +31,7 @@ Files in `~/.jarvis` (`data` in the settings moves it), folder 0700, files 0600,
 | `outbox.jsonl` | Jarvis     | replies                                        |
 | `items.json`   | Jarvis     | each item's question, options, draft and state |
 
-Inbox types: `message`, `decision` (an answer), `approve`, `start`, `done`. A line can carry `itemId` or `ticketKey`, `questionId`, `optionId`, `action`, `draftId`, `agentId` and `text`.
+Inbox types: `message`, `decision` (an answer), `approve`, `start`, `done`. A line can carry `itemId` or `ticketKey`, `questionId`, `optionId`, `action`, `draftId`, `agentId` and `text`. A `decision` can instead carry `optionIds` (several, for a `multi` question) or `maybe: true` (not sure, tell me more: file the question again with different words), and `rev`, the wording it answered.
 
 `items.json` is keyed by item id or ticket key:
 
@@ -55,6 +55,7 @@ Inbox types: `message`, `decision` (an answer), `approve`, `start`, `done`. A li
 ```
 
 - `question`, `context`, `options` and `recommended` may also sit on the entry itself when there is only one question.
+- `kind` and `unblocks` are optional: see [Quick decisions](README.md#quick-decisions). A `maybe` line, like every `decision`, approves nothing.
 - Give a new question a new `id`: the page shows an answered id as answered. Without one, its text is the id.
 - `action` is exactly what an approval allows: one line, up to 300 characters, with `draft` when it uses a text. The approval carries the `action` and the text as the user left it.
 - **Only an `approve` line approves anything.** A `decision` or `message` never does, whatever it says. A draft without an `action` cannot be approved.
