@@ -10,6 +10,8 @@ import {
   useMemo,
   useRef,
   useState,
+  type ComponentProps,
+  type ComponentType,
   type KeyboardEvent,
   type MouseEvent,
 } from 'react';
@@ -25,13 +27,27 @@ import { Trail } from './Trail';
 import { useBackButton } from './useBackButton';
 import { arrange, branchSpots, describe, isBranch } from './scene';
 import type { Mood } from './Scene3D';
+import { scene3dChunk } from './scene3dChunk';
 import { useFadeOut } from './useFadeOut';
 import { useViewControls } from './useViewControls';
 import { frame, HOME, zoomAt, ZOOM_STEP, type View } from './view';
 import { usePanelRoom } from './usePanelRoom';
 import { place, World } from './world';
 
-const Scene3D = lazy(() => import('./Scene3D'));
+/** Stands in when the 3D view cannot be fetched, and says so to the map. */
+function NoScene({ onFail }: { onFail(): void }) {
+  useEffect(onFail, [onFail]);
+  return null;
+}
+
+type SceneProps = ComponentProps<typeof import('./Scene3D').default> & { onFail(): void };
+
+// One more try, then the list: a failed fetch must never leave the page empty.
+const Scene3D = lazy<ComponentType<SceneProps>>(() =>
+  scene3dChunk()
+    .catch(scene3dChunk)
+    .catch(() => ({ default: NoScene })),
+);
 
 export interface GraphProps {
   nodes: TreeNode[];
@@ -91,7 +107,10 @@ export function Graph({ nodes, selectedId, onSelect, hub }: GraphProps) {
   const room = usePanelRoom(canvas);
   const still = useMedia('(prefers-reduced-motion: reduce)');
   const hidden = useHidden();
-  const [webgl] = useState(hasWebGL);
+  const [supported] = useState(hasWebGL);
+  const [broken, setBroken] = useState(false);
+  const fail = useCallback(() => setBroken(true), []);
+  const webgl = supported && !broken;
   const [asList, setAsList] = useState(false);
   // The node in the middle, then the levels above it: when it closes, the map goes up to the next.
   const [way, setWay] = useState<string[]>([]);
@@ -345,6 +364,7 @@ export function Graph({ nodes, selectedId, onSelect, hub }: GraphProps) {
                 still={still}
                 hidden={hidden}
                 onFrame={onFrame}
+                onFail={fail}
               />
             </Suspense>
             <div ref={ghosts} />
