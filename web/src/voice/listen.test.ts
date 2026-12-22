@@ -217,6 +217,25 @@ describe('createListener', () => {
       }
     });
 
+    it('keeps the first word when the detector is behind', async () => {
+      const quick = fakeDetector();
+      let caughtUp!: () => void;
+      const busy = new Promise<void>((r) => (caughtUp = r));
+      const t = await start({
+        ...quick,
+        speech: vi.fn(async (frame: Float32Array) => {
+          await busy;
+          return quick.speech(frame);
+        }),
+      });
+      await t.feed(1.5, 0.3);
+      caughtUp();
+      await tick();
+      await t.feed(1);
+      expect(t.events.utterance).toHaveBeenCalledTimes(1);
+      expect((t.phrases()[0]?.[0] as ArrayBuffer).byteLength).toBeGreaterThan(44 + 1.5 * RATE * 2);
+    });
+
     it('goes by loudness, and says so, when the detector does not load', async () => {
       const t = setup(undefined, () => Promise.reject(new Error('no wasm')));
       await t.listener.start();

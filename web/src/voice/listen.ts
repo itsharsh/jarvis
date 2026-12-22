@@ -239,7 +239,8 @@ export function createListener({ send, events, detector: load, env = browser() }
   /** Sends what is due: the finished utterance, its text ahead of time, or a guess at the words so far. */
   function decide() {
     if (!hearing) {
-      const kept = (muted ? OVER_JARVIS_SECONDS : PREROLL_SECONDS) * rate;
+      const behind = detector ? waiting * DETECTED_SECONDS : 0; // not judged yet, so it may be speech
+      const kept = ((muted ? OVER_JARVIS_SECONDS : PREROLL_SECONDS) + behind) * rate;
       while (length - (blocks[0]?.length ?? 0) > kept) length -= blocks.shift()?.length ?? 0;
       return;
     }
