@@ -13,6 +13,8 @@ export const TYPE_INSTEAD = 'Open Conversation to type instead.';
 export const INTERRUPTED = 'You spoke, so Jarvis stopped. The whole reply is in Conversation.';
 export const STOPPED =
   'Stopped. Go on, I am listening. What you said over Jarvis was not heard, so say it now. The whole reply is in Conversation.';
+export const PAUSE_FIRST = 'I did not hear the start of that. Pause, then say all of it.';
+export const SAY_IT_NOW = 'Now say it, I am listening.';
 export const HEARD_ITSELF =
   'Jarvis was stopped twice and nothing was said after it, so it probably hears itself. Until you start a new conversation, click Jarvis to interrupt; headphones prevent this.';
 export const NO_VOICE = 'No on-device voice here, so replies are only shown.';
@@ -89,6 +91,8 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
     /** Something said since then was sent. */
     sent: boolean;
     due: boolean;
+    /** Jarvis was stopped. Not so when someone spoke too soon after it had ended by itself. */
+    stopped: boolean;
     timer?: ReturnType<typeof setTimeout>;
   }
 
@@ -97,6 +101,8 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
     ears: Listener;
     speaking: boolean;
     hearing: boolean;
+    /** Someone is speaking who must pause before they are heard. */
+    unheard: boolean;
     /** Utterances being transcribed or sent. */
     busy: number;
     /** Ids sent here, and those still without a reply. */
@@ -163,21 +169,23 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
   function floor(mine: Run) {
     mine.ears.mute(...microphone(mine.sound, mayInterrupt(mine.falseStops)));
     // The time to say something starts when it is quiet.
-    const { cut } = mine;
-    if (!cut || cut.timer || mine.sound.audible) return;
-    cut.timer = setTimeout(
-      () => {
-        cut.due = true;
-        settle(mine);
-      },
-      (TAIL_SECONDS + ANSWER_SECONDS) * 1000,
-    );
+    if (mine.cut && !mine.cut.timer && !mine.sound.audible) allow(mine, mine.cut, TAIL_SECONDS + ANSWER_SECONDS);
+  }
+
+  /** Gives the person this long, from now, to begin. */
+  function allow(mine: Run, cut: Cut, seconds: number) {
+    clearTimeout(cut.timer);
+    cut.due = false;
+    cut.timer = setTimeout(() => {
+      cut.due = true;
+      settle(mine);
+    }, seconds * 1000);
   }
 
   /** Someone, or something, spoke before Jarvis had finished. */
   function interrupt(mine: Run, notice: string) {
     if (mine.cut) return;
-    mine.cut = { sent: false, due: false };
+    mine.cut = { sent: false, due: false, stopped: true };
     mine.notice = notice;
     rest(mine);
     mine.voice.hush();
@@ -187,11 +195,12 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
   /** Once it is known who interrupted, Jarvis may speak again. */
   function settle(mine: Run) {
     if (run !== mine || !mine.cut) return;
-    const was = verdict({ ...mine.cut, active: mine.hearing || mine.busy > 0 });
+    const was = verdict({ ...mine.cut, active: mine.hearing || mine.unheard || mine.busy > 0 });
     if (was === 'open') return;
-    clearTimeout(mine.cut.timer);
+    const { stopped, timer } = mine.cut;
+    clearTimeout(timer);
     mine.cut = null;
-    if (was === 'false stop') {
+    if (stopped && was === 'false stop') {
       mine.falseStops++;
       if (!mayInterrupt(mine.falseStops)) mine.notice = HEARD_ITSELF;
       floor(mine);
@@ -301,6 +310,17 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
           interrupt(mine, STOPPED);
           report(mine);
         },
+        waiting(on) {
+          if (run !== mine) return;
+          mine.unheard = on;
+          if (on) {
+            rest(mine);
+            if (mine.speaking) interrupt(mine, PAUSE_FIRST);
+            mine.cut ??= { sent: false, due: false, stopped: false }; // the next reply waits for them too
+          } else if (mine.cut) allow(mine, mine.cut, ANSWER_SECONDS);
+          mine.notice = on ? PAUSE_FIRST : SAY_IT_NOW;
+          report(mine);
+        },
         words(text) {
           mine.words = text;
           report(mine);
@@ -317,6 +337,7 @@ export function createTalk({ voice, listener, send, about, onState, keys = globa
       }),
       speaking: false,
       hearing: false,
+      unheard: false,
       busy: 0,
       mine: new Set(),
       waiting: new Set(),

@@ -8,6 +8,12 @@ import type { VoiceUpdate } from './voice.js';
  * for wireless ones), fade in the room, and come back in through the microphone.
  */
 export const TAIL_SECONDS = 0.7;
+/**
+ * After the tail, nobody may speak for this long before anything counts as said. Speech that began while Jarvis
+ * could be heard is so dropped whole: "don't delete it" must not arrive as "delete it". A gap between two words
+ * is mostly shorter.
+ */
+export const ONSET_SILENCE_SECONDS = 0.3;
 /** After an interruption and the tail, how soon a person must start to say something that is sent. */
 export const ANSWER_SECONDS = 4;
 const MOST_FALSE_STOPS = 2; // in one conversation

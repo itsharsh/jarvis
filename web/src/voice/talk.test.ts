@@ -7,6 +7,8 @@ import {
   IDLE_STOP,
   INTERRUPTED,
   NO_VOICE,
+  PAUSE_FIRST,
+  SAY_IT_NOW,
   STOPPED,
   TYPE_INSTEAD,
   worthSending,
@@ -228,6 +230,58 @@ describe('createTalk', () => {
       expect(t.send).toHaveBeenCalledTimes(4);
       t.speak(PLAYING);
       expect(t.ears.mute).toHaveBeenLastCalledWith(true, true);
+    });
+
+    it('asks someone who talks on to pause, and gives them the full time to say it after that', async () => {
+      const t = await begin();
+      for (let i = 0; i < 3; i++) {
+        cut(t);
+        t.events().waiting(true);
+        expect(t.last().notice).toBe(PAUSE_FIRST);
+        await vi.advanceTimersByTimeAsync(WAIT * 2);
+        t.events().waiting(false);
+        expect(t.last().notice).toBe(SAY_IT_NOW);
+        await vi.advanceTimersByTimeAsync(ANSWER_SECONDS * 1000 - 100);
+        await t.say("Don't delete it.");
+      }
+      expect(t.send).toHaveBeenCalledTimes(4);
+      t.speak(PLAYING);
+      expect(t.ears.mute).toHaveBeenLastCalledWith(true, true); // none was a false stop
+    });
+
+    it('still counts a stop as false when nothing follows the pause', async () => {
+      const t = await begin();
+      for (let i = 0; i < 2; i++) {
+        cut(t);
+        t.events().waiting(true);
+        t.events().waiting(false);
+        await vi.advanceTimersByTimeAsync(ANSWER_SECONDS * 1000);
+      }
+      expect(t.last().notice).toBe(HEARD_ITSELF);
+    });
+
+    it('lets someone who talks on after a reply that ended by itself say it, without counting it', async () => {
+      const t = await begin();
+      for (let i = 0; i < 3; i++) {
+        t.events().waiting(true);
+        t.talk.replies([reply(`r${i}`, 'm1')]);
+        await vi.advanceTimersByTimeAsync(WAIT);
+        t.events().waiting(false);
+        await vi.advanceTimersByTimeAsync(ANSWER_SECONDS * 1000 - 1);
+        expect(t.said).toHaveLength(i); // the reply waits for them
+        await vi.advanceTimersByTimeAsync(1);
+        expect(t.said).toHaveLength(i + 1);
+      }
+      t.speak(PLAYING);
+      expect(t.ears.mute).toHaveBeenLastCalledWith(true, true);
+    });
+
+    it('does not go on over someone who talks in a gap of a reply', async () => {
+      const t = await begin();
+      t.speak({ state: 'speaking', interruptible: true });
+      t.events().waiting(true);
+      expect(t.voice.hush).toHaveBeenCalledTimes(1);
+      expect(t.last().notice).toBe(PAUSE_FIRST);
     });
 
     it('does not take what was said before the stop for an answer to it', async () => {

@@ -50,7 +50,7 @@ instead, with a pause of 1.1 s, and the page says so.
 ### Interrupting
 
 **Nothing the mic picks up while Jarvis can be heard, or in the 0.7 s after its sound has ended, is ever turned into
-text or sent.** So speaking over Jarvis only stops it; what you say on top of it is not heard. Say it once it is quiet.
+text or sent, nor is speech that began then, until you have paused for 0.3 s.** So speaking over Jarvis only stops it; what you say on top of it is not heard. Say it once it is quiet.
 
 With the natural voice, the mic is still judged while Jarvis speaks, but not kept. When at least 8 of the last 15 frames
 (0.26 s within 0.48 s) are speech with a chance of 0.8 or more, Jarvis stops, drops the rest of the reply and anything
@@ -61,16 +61,19 @@ replies wait until you have spoken, or until it is clear that nobody will.
   0.7 s between two pieces of a reply the mic is open: what you say there also stops Jarvis, and is sent.
 - The 0.7 s (`TAIL_SECONDS` in `turns.ts`) are for the sound to leave the speakers, which wireless ones do up to about
   0.3 s late, fade in the room and come back through the mic. They also follow a reply that ended by itself.
-- If you talk on without a pause while Jarvis stops, the part after the 0.7 s is taken for a new sentence and sent
-  without its beginning. Stop, then say the whole of it.
+- After the 0.7 s, there must be a silence of 0.3 s (`ONSET_SILENCE_SECONDS`) before anything counts as said. If you talk
+  on while Jarvis stops, or begin too soon after it ends, all of that is dropped, so "don't delete it" cannot arrive as
+  "delete it". The page asks you to pause and say all of it, then says when to. A pause of 0.3 s or more in the middle
+  of a sentence also counts, so wait for the page.
 
 The browser takes the natural voice out of what the mic hears, but not always completely, so Jarvis may stop itself. If
-nothing that gets sent is begun within 4 s after the 0.7 s, the stop counts as false. After two false stops in one
+nothing that gets sent is begun within 4 s after the 0.7 s, or after the pause you were asked for, the stop counts as false. After two false stops in one
 conversation, speaking no longer interrupts until the next conversation: the mic is ignored while Jarvis speaks, and the
 page says so and advises headphones. So an echo in the room can cut Jarvis off at most twice, with the replies still
 to be read in Conversation, and never becomes a message. This assumes that the echo has faded after 0.7 s.
 
-With the system voice, or without the detector, the mic is ignored until 0.7 s after Jarvis has finished.
+With the system voice, or without the detector, the mic is ignored until 0.7 s after Jarvis has finished, and the same
+silence must follow.
 
 - **Assumption:** the browser cannot take the system voice out of what the mic hears, because it is not played by the
   page. To confirm it, let the system voice read a long reply through the speakers while recording the mic with echo

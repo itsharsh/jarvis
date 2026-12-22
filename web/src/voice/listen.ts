@@ -3,7 +3,7 @@
 /* eslint-disable @typescript-eslint/no-explicit-any -- the browser audio parts are loose on purpose, so tests can pass small fakes */
 import { encodeWav, micProblem, resample, type LiveKind, type MicEnv } from './mic';
 import { FRAME_SECONDS as DETECTED_SECONDS, interrupts, isSpeech } from './speech';
-import { afterTail, TAIL_SECONDS } from './turns';
+import { afterTail, ONSET_SILENCE_SECONDS, TAIL_SECONDS } from './turns';
 
 const FRAME_SECONDS = 0.03;
 const QUIET = 0.01; // RMS below this is never speech
@@ -38,6 +38,8 @@ export interface ListenEvents {
   hearing(on: boolean): void;
   /** Someone talks over Jarvis. What they say is not kept: it is up to the listener's owner to stop Jarvis. */
   interrupted(): void;
+  /** Someone began to speak before they could be heard, so it is lost until they pause; false once they have. */
+  waiting(on: boolean): void;
   /** The words so far, while they are speaking. */
   words(text: string): void;
   /** One finished utterance. Resolves with its text, or rejects with a readable Error. */
@@ -62,7 +64,8 @@ export interface Listener {
   /** Releases the microphone at once. Nothing is reported afterwards. */
   stop(): void;
   /**
-   * While on, and for TAIL_SECONDS after, what the microphone picks up is thrown away: Jarvis is speaking.
+   * While on, for TAIL_SECONDS after, and then until there is a silence, what the microphone picks up is thrown
+   * away: Jarvis is speaking.
    * With `interruptible`, someone clearly talking over it is still noticed. That needs the detector.
    */
   mute(on: boolean, interruptible?: boolean): void;
@@ -84,6 +87,8 @@ export function createListener({ send, events, detector: load, env = browser() }
   let muted = false;
   let interruptible = false;
   let deaf = 0; // samples still to ignore
+  let unsettled = false; // Jarvis was heard, and no silence has followed yet
+  let told = false; // that someone must pause first
   let stream: any;
   let context: any;
   let node: any;
@@ -119,9 +124,17 @@ export function createListener({ send, events, detector: load, env = browser() }
 
   function reset() {
     era++;
+    unsettled = false;
+    tell(false);
     chances = [];
     frame.length = 0;
     begin();
+  }
+
+  function tell(waiting: boolean) {
+    if (told === waiting) return;
+    told = waiting;
+    events.waiting(waiting);
   }
 
   /** Listens for something new, which starts with `sound`. */
@@ -211,6 +224,13 @@ export function createListener({ send, events, detector: load, env = browser() }
       silence = 0;
       early = null; // they carried on
     } else silence += seconds;
+    if (unsettled) {
+      if (voiced >= VOICED_FRAMES) tell(true);
+      if (silence < ONSET_SILENCE_SECONDS) return;
+      unsettled = false;
+      begin(recorded().slice(judged()));
+      return tell(false);
+    }
     if (hearing) return;
     if (silence >= pause()) lead = 0;
     else if (speech || lead) lead += seconds;
@@ -243,7 +263,7 @@ export function createListener({ send, events, detector: load, env = browser() }
           waiting--;
           if (chance === undefined || stopped || detector !== asked || mine !== era) return;
           if (!muted) {
-            step(isSpeech(chance, voiced > 0), DETECTED_SECONDS);
+            step(isSpeech(chance, unsettled || voiced > 0), DETECTED_SECONDS);
             return decide();
           }
           chances = [...chances.slice(-20), chance];
@@ -261,7 +281,7 @@ export function createListener({ send, events, detector: load, env = browser() }
   /** Sends what is due: the finished utterance, its text ahead of time, or a guess at the words so far. */
   function decide() {
     if (!hearing) {
-      const before = PREROLL_SECONDS + Math.min(lead, LONGEST_LEAD_SECONDS);
+      const before = unsettled ? 0 : PREROLL_SECONDS + Math.min(lead, LONGEST_LEAD_SECONDS);
       const kept = before * rate + length - judged(); // what is not judged yet may be speech too
       while (length - (blocks[0]?.length ?? 0) > kept) length -= blocks.shift()?.length ?? 0;
       return;
@@ -349,6 +369,7 @@ export function createListener({ send, events, detector: load, env = browser() }
         reset();
         detector?.reset();
         deaf = on ? 0 : Math.round(TAIL_SECONDS * rate);
+        unsettled = !on;
       }
       muted = on;
       interruptible = overJarvis;

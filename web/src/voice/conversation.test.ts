@@ -3,14 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxMessage, Reply } from '../../../shared/types';
 import { createListener } from './listen';
 import { createNatural, type FromWorker } from './natural';
-import { createTalk, HEARD_ITSELF, STOPPED, type TalkUpdate } from './talk';
-import { ANSWER_SECONDS, TAIL_SECONDS } from './turns';
+import { createTalk, HEARD_ITSELF, PAUSE_FIRST, STOPPED, type TalkUpdate } from './talk';
+import { ANSWER_SECONDS, ONSET_SILENCE_SECONDS, TAIL_SECONDS } from './turns';
 import { createVoice } from './voice.js';
 
 const RATE = 16_000;
 const BLOCK = 1024;
 const ECHO = 0.3;
 const PERSON = 0.6;
+const PAUSE = ONSET_SILENCE_SECONDS + 0.1;
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
 /** A room. `transcript` is what whisper makes of anything it is given. */
@@ -160,11 +161,32 @@ describe('a conversation in a room that echoes', () => {
     await t.made();
     await echo(t);
     expect(t.last()).toMatchObject({ state: 'listening', notice: STOPPED });
+    await t.mic(PAUSE);
     await t.mic(1.5, PERSON);
     await t.mic(1);
     expect(t.send.mock.calls).toEqual([[{ type: 'message', text: 'Yes' }]]);
     expect(loudAt(t.wavs, ECHO)).toBe(0);
     expect(loudAt(t.wavs.slice(-1), PERSON)).toBe(1.5 * RATE);
+  });
+
+  it('never sends a part of "don\'t delete it", said across the end of the tail', async () => {
+    for (const byItself of [false, true]) {
+      const t = await room('delete it');
+      t.talk.replies([t.reply('r1', 'Shall I delete it?')]);
+      await settle();
+      await t.made();
+      if (byItself) await t.ended();
+      else await echo(t, 0);
+      await t.mic(TAIL_SECONDS + 1.5, PERSON);
+      expect(t.last().notice).toBe(PAUSE_FIRST);
+      await t.mic(2);
+      expect([t.send.mock.calls, t.wavs]).toEqual([[], []]);
+      await t.mic(1.5, PERSON);
+      await t.mic(1);
+      expect(t.send).toHaveBeenCalledTimes(1);
+      expect(loudAt(t.wavs.slice(-1), PERSON)).toBe(1.5 * RATE);
+      t.talk.stop();
+    }
   });
 
   it('keeps the tail after a reply that ended by itself', async () => {

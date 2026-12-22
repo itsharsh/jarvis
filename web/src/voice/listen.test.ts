@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createListener, DETECTED_PAUSE_SECONDS, NO_DETECTOR, PAUSE_SECONDS, type Detector } from './listen';
 import { MIC_BLOCKED, MIC_UNSUPPORTED } from './mic';
-import { TAIL_SECONDS } from './turns';
+import { ONSET_SILENCE_SECONDS, TAIL_SECONDS } from './turns';
 
 const RATE = 16_000;
 const tick = () => new Promise((r) => setTimeout(r));
@@ -29,6 +29,7 @@ function setup(send = vi.fn(words), detector?: () => Promise<Detector>) {
   const events = {
     hearing: vi.fn(),
     interrupted: vi.fn(),
+    waiting: vi.fn(),
     words: vi.fn(),
     utterance: vi.fn(),
     unusable: vi.fn(),
@@ -173,6 +174,7 @@ describe('createListener', () => {
     const events = {
       hearing: vi.fn(),
       interrupted: vi.fn(),
+      waiting: vi.fn(),
       words: vi.fn(),
       utterance: vi.fn(),
       unusable: vi.fn(),
@@ -384,25 +386,90 @@ describe('createListener', () => {
       expect(t.phrases()).toEqual([]);
     });
 
-    it('puts no sample from before the end of the tail in what is sent, and every one from after it', async () => {
-      for (const size of [512, 1000, 1024, 1601]) {
-        for (const interruptible of [true, false]) {
-          const t = await start(fakeDetector());
-          t.listener.mute(true, interruptible);
-          await t.play(0.3, RATE, size);
-          t.listener.mute(false);
-          // One unbroken voice: 0.3 up to the last sample of the tail, 0.6 from the first one after it.
-          await t.play([0.3, 0.6], [TAIL_SECONDS * RATE, 2 * RATE], size);
-          await t.feed(1.5);
-          expect(t.events.utterance).toHaveBeenCalledTimes(1);
-          const sent = t.send.mock.calls.slice(1).map(([wav]) => [...new Int16Array(wav.slice(44))]);
-          const near = (level: number) => (sample: number) => Math.abs(sample / 32767 - level) < 0.01;
-          expect(sent.flatMap((wav) => wav.filter(near(0.3)))).toEqual([]);
-          expect(t.phrases().map(([wav]) => [...new Int16Array(wav.slice(44))].filter(near(0.6)).length)).toEqual([
-            2 * RATE,
-          ]);
-        }
+    it('sends nothing of speech that runs on through the tail, and all of what follows a pause', async () => {
+      const detected = async () => fakeDetector();
+      for (const [size, interruptible, load] of [
+        [1000, true, detected],
+        [1024, false, detected],
+        [1601, true, detected],
+        [1024, true, undefined],
+      ] as const) {
+        const t = setup(undefined, load);
+        await t.listener.start();
+        await tick();
+        t.listener.mute(true, interruptible);
+        await t.play(0.3, RATE, size);
+        t.listener.mute(false);
+        // One unbroken voice, 0.3 up to the end of the tail and 0.6 after it; a pause; then a sentence at 0.8.
+        await t.play([0.3, 0.6], [TAIL_SECONDS * RATE, 2 * RATE], size);
+        expect(t.events.waiting.mock.calls).toEqual([[true]]);
+        await t.play([0, 0.8], [0.5 * RATE, 2 * RATE], size);
+        expect(t.events.waiting.mock.calls).toEqual([[true], [false]]);
+        await t.feed(1.5);
+        expect(t.events.utterance).toHaveBeenCalledTimes(1);
+        const near = (level: number) => (sample: number) => Math.abs(sample / 32767 - level) < 0.01;
+        const sent = t.send.mock.calls.slice(1).flatMap(([wav]) => [...new Int16Array(wav.slice(44))]);
+        expect([sent.filter(near(0.3)), sent.filter(near(0.6))]).toEqual([[], []]);
+        expect(t.phrases().map(([wav]) => [...new Int16Array(wav.slice(44))].filter(near(0.8)).length)).toEqual([
+          2 * RATE,
+        ]);
       }
+    });
+
+    it('needs the whole silence, in one stretch, before it listens', async () => {
+      const t = await start(fakeDetector());
+      t.listener.mute(true, true);
+      t.listener.mute(false);
+      await t.feed(TAIL_SECONDS, 0.3);
+      for (let i = 0; i < 6; i++) {
+        await t.feed(0.3, 0.3);
+        await t.feed(ONSET_SILENCE_SECONDS - 0.1); // a breath
+      }
+      expect(t.events.hearing).not.toHaveBeenCalled();
+      expect(t.events.waiting.mock.calls).toEqual([[true]]);
+      await t.feed(0.3);
+      await t.feed(1, 0.3);
+      await t.feed(1);
+      expect(spoken(t.phrases()[0]?.[0] as ArrayBuffer).loud).toBeCloseTo(1, 1);
+    });
+
+    it('keeps the start of a sentence when the detector is behind in the pause', async () => {
+      const quick = fakeDetector();
+      let behind = Promise.resolve();
+      let caughtUp!: () => void;
+      const t = await start({
+        ...quick,
+        speech: vi.fn(async (frame: Float32Array) => {
+          await behind;
+          return quick.speech(frame);
+        }),
+      });
+      t.listener.mute(true, true);
+      t.listener.mute(false);
+      await t.feed(TAIL_SECONDS + 0.5, 0.3);
+      behind = new Promise((r) => (caughtUp = r));
+      await t.feed(0.5);
+      await t.feed(1, 0.4);
+      caughtUp();
+      await tick();
+      await t.feed(1);
+      expect(spoken(t.phrases()[0]?.[0] as ArrayBuffer).loud).toBeCloseTo(1, 1);
+    });
+
+    it('takes the soft end of a word for speech, not for the silence', async () => {
+      const t = await start({ ...fakeDetector(), speech: vi.fn(async (frame: Float32Array) => frame[0] ?? 0) });
+      t.listener.mute(true, true);
+      t.listener.mute(false);
+      await t.feed(TAIL_SECONDS + 1, 0.4);
+      expect(t.events.waiting.mock.calls).toEqual([[true]]);
+    });
+
+    it('says nothing about waiting when nobody speaks', async () => {
+      const t = await start(fakeDetector());
+      t.listener.mute(true, true);
+      t.listener.mute(false);
+      await t.feed(3, 0.1);
+      expect(t.events.waiting).not.toHaveBeenCalled();
     });
 
     it('starts the tail again when Jarvis goes on', async () => {
