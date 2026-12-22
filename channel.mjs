@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { config, HOSTS } from './config.mjs';
 import { ID, InputError, LINE, MAX_TEXT, need, validate } from './entry.mjs';
 
+/** Lines that settle an item or an old session; all are kept, however many messages followed. */
 const ANSWERS = ['decision', 'approve', 'done', 'move', 'drop', 'review', 'close'];
 const MAX_REPLY = 20_000;
 const MAX_BODY = 16 * 1024;

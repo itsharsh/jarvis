@@ -118,7 +118,10 @@ test('what the page sends in the demo stays in memory', async () => {
   await demo.channel.append({ type: 'message', text: 'hello' });
   await demo.channel.append({ type: 'approve', itemId: 'D1', action: 'go' });
   const { messages, answers } = await demo.channel.read();
-  assert.equal(messages.length, 2);
+  assert.deepEqual(
+    messages.map((m) => m.from),
+    ['user', 'jarvis', 'user', 'jarvis'], // the demo answers each one
+  );
   assert.deepEqual(
     answers.map((a) => a.type),
     ['approve'],

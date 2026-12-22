@@ -1,6 +1,5 @@
 // Pure: what the page may send. Shared by the server and the demo that runs in the browser.
 const TYPES = ['message', 'decision', 'approve', 'start', 'done', 'move', 'drop', 'review', 'close'];
-/** Lines that settle an item or an old session; all are kept, however many messages followed. */
 const LINES = ['optionId', 'questionId', 'action']; // one line of plain text
 const IDS = ['itemId', 'ticketKey', 'agentId', 'sessionId', 'draftId', ...LINES];
 const FIELDS = ['type', ...IDS, 'text', 'anyway'];

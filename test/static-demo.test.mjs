@@ -41,7 +41,7 @@ test('the static demo carries the story and the labels, and no way to a server',
     'getUserMedia',
   ])
     assert.ok(!js.includes(never), `must not be in the demo: ${never}`);
-  for (const want of ['og:title', 'og:description', 'og:image', 'twitter:card', 'name="description"'])
+  for (const want of ['og:title', 'og:description', 'og:image', 'twitter:card', 'og:image:alt', 'name="description"'])
     assert.ok(html.includes(want), `missing: ${want}`);
   assert.ok(html.includes('https://jarvis.itsharsh.com/og.png'));
   for (const file of ['og.png', 'icon.svg', 'favicon.ico']) assert.ok(files.includes(file), `missing: ${file}`);
@@ -52,6 +52,19 @@ test('the normal build has the credit and none of the demo', async () => {
   const { js } = await built(normal, 'normal');
   assert.ok(js.includes('Developed by') && js.includes('/events'));
   for (const never of ['Tide Clock', 'Demo, made-up projects']) assert.ok(!js.includes(never), never);
+});
+
+test('without JavaScript the page still says what it is, with no inline style or script', async () => {
+  for (const [config, name] of [
+    [await demoConfig(), 'demo-plain'],
+    [normal, 'normal-plain'],
+  ]) {
+    const { html } = await built(config, name);
+    const root = html.slice(html.indexOf('<div id="root">'), html.indexOf('</body>'));
+    for (const want of ['Claude Code', 'JavaScript', 'https://github.com/itsharsh/jarvis"', 'https://itsharsh.com"'])
+      assert.ok(root.includes(want), `${name} is missing: ${want}`);
+    assert.ok(!/<style|\sstyle=|<script(?![^>]*\ssrc=)/.test(html), `${name} has inline style or script`);
+  }
 });
 
 test('the browser runs the same story as the server demo, and keeps what is sent in memory', async () => {
@@ -69,6 +82,9 @@ test('the browser runs the same story as the server demo, and keeps what is sent
     (await demo.snapshot()).sent.map((m) => m.id),
     [record.id],
   );
+  const [reply] = (await demo.snapshot()).replies;
+  assert.equal(reply.inReplyTo, record.id);
+  assert.match(reply.text, /demo/i);
   await assert.rejects(demo.send({ type: 'nonsense' }), /unknown type/);
   assert.equal((await createDemoConsole({ now: () => time }).snapshot()).sent.length, 0);
 });
@@ -80,7 +96,7 @@ test('the site is set up to be hosted as plain files with safe headers', () => {
   assert.equal(site.outputDirectory, 'web/dist-demo');
   const headers = Object.fromEntries(site.headers[0].headers.map((h) => [h.key.toLowerCase(), h.value]));
   assert.match(headers['content-security-policy'], /default-src 'none'.*connect-src 'none'.*frame-ancestors 'none'/);
-  assert.match(headers['permissions-policy'], /microphone=\(self\)/);
+  assert.match(headers['permissions-policy'], /microphone=\(\)/);
   assert.equal(headers['x-content-type-options'], 'nosniff');
   assert.ok(headers['referrer-policy']);
 });

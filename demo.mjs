@@ -69,6 +69,9 @@ const tickets = (key, list) =>
   }));
 
 /** `now` is the clock; the story is told from the moment the demo starts. */
+const REPLY =
+  'This is a demo with made-up projects, so nothing is done with that. Jarvis answers when it runs on your computer.';
+
 export function createDemo({ now = Date.now } = {}) {
   const began = now();
   const sent = [];
@@ -161,6 +164,15 @@ export function createDemo({ now = Date.now } = {}) {
       async append(entry) {
         const record = { id: globalThis.crypto.randomUUID(), at: now(), ...validate(entry) };
         sent.push({ ...record, from: 'user' });
+        // Nobody is listening in a demo, so it says so instead of leaving the visitor waiting.
+        sent.push({
+          id: globalThis.crypto.randomUUID(),
+          at: record.at,
+          type: 'message',
+          from: 'jarvis',
+          replyTo: record.id,
+          text: REPLY,
+        });
         return record;
       },
     },

@@ -47,6 +47,7 @@ function demo() {
           meta({ property: 'og:image', content: `${SITE}/og.png` }),
           meta({ property: 'og:image:width', content: '1200' }),
           meta({ property: 'og:image:height', content: '630' }),
+          meta({ property: 'og:image:alt', content: 'A map of made-up products and the agents working on them' }),
           meta({ name: 'twitter:card', content: 'summary_large_image' }),
           meta({ name: 'theme-color', content: '#0b1426' }),
         ],
