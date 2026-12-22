@@ -3,8 +3,11 @@
 // someone talk over it.
 import type { VoiceEngine } from './voice.js';
 
-/** Longest wait for a sentence to start, loading included, before the system voice takes over. */
-export const SLOW_MS = 5_000;
+/**
+ * How long loading may take, and then making a sentence that is due, before the system voice takes over.
+ * The longest piece voice.js gives took up to 4.9 s on a busy laptop.
+ */
+export const SLOW_MS = 8_000;
 const RATE = 24_000; // what Kokoro makes
 
 export type ToWorker = { text: string };
@@ -23,7 +26,13 @@ export function createNatural(
   { worker: start = spawn, context: open = () => new AudioContext() }: Parts = {},
 ): VoiceEngine {
   const context = open();
-  const worker = start();
+  let worker: ReturnType<typeof start>;
+  try {
+    worker = start();
+  } catch (e) {
+    void context.close();
+    throw e;
+  }
   let closed = false;
   let ready = false;
   let making = false;
@@ -32,7 +41,7 @@ export function createNatural(
   let give: ((sound: Float32Array) => void) | null = null;
   let source: AudioBufferSourceNode | null = null;
   let turn = 0;
-  let slow: ReturnType<typeof setTimeout> | undefined;
+  let slow: ReturnType<typeof setTimeout> | undefined; // set while a sentence is due and not heard yet
 
   const running = context.resume();
   running.catch(() => {}); // the wait below runs out
@@ -43,6 +52,16 @@ export function createNatural(
     lost();
   }
 
+  function hurry() {
+    clearTimeout(slow);
+    slow = setTimeout(lose, SLOW_MS);
+  }
+
+  function calm() {
+    clearTimeout(slow);
+    slow = undefined;
+  }
+
   // The worker is given one sentence at a time, so an interruption leaves at most one to finish.
   function make() {
     if (!ready || making) return;
@@ -50,6 +69,7 @@ export function createNatural(
     if (!job) return;
     making = true;
     give = job.give;
+    if (slow !== undefined) hurry();
     worker.postMessage({ text: job.text } satisfies ToWorker);
   }
 
@@ -64,7 +84,7 @@ export function createNatural(
 
   function hush() {
     turn++;
-    clearTimeout(slow);
+    calm();
     source?.stop();
     source = null;
     wanted = [];
@@ -94,10 +114,10 @@ export function createNatural(
   return {
     speak(text, done) {
       const mine = ++turn;
-      slow = setTimeout(lose, SLOW_MS);
+      hurry();
       void Promise.all([ask(text), running]).then(([sound]) => {
         if (mine !== turn) return;
-        clearTimeout(slow);
+        calm();
         made.delete(text);
         const buffer = context.createBuffer(1, sound.length, RATE);
         buffer.copyToChannel(sound as Float32Array<ArrayBuffer>, 0);

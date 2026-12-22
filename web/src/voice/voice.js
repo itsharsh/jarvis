@@ -1,7 +1,7 @@
 // Reads Jarvis's replies aloud in the page, using only voices that run on this computer.
 const MAX_WORDS = 60;
 const MAX_CHUNK = 200; // Chrome cuts off long utterances
-const MAX_PIECE = 80; // about 5 s of speech
+const MAX_PIECE = 60; // about 4 s of speech, made in 3.6 to 4.9 s on a busy laptop
 const WITHHELD = 'Part of this reply looks sensitive, so please read it on screen.';
 const REST = 'The rest is on screen.';
 
@@ -226,6 +226,7 @@ export function createVoice({
     if (!wanted) return;
     try {
       engine = natural(lost);
+      queue = queue.flatMap((text) => pieces(text)); // it was cut for the system's voice
     } catch {
       lost();
     }

@@ -113,6 +113,37 @@ describe('createNatural', () => {
     expect(blocked.lost).toHaveBeenCalledTimes(1);
   });
 
+  it('gives loading and each sentence their own time, and never hurries one that is not due', async () => {
+    const t = setup();
+    t.engine.speak('One.', vi.fn());
+    await vi.advanceTimersByTimeAsync(SLOW_MS - 1);
+    await t.tell({ ready: true });
+    await vi.advanceTimersByTimeAsync(SLOW_MS - 1);
+    expect(t.lost).not.toHaveBeenCalled();
+    t.engine.prepare('Two.');
+    await t.sound(10);
+    await vi.advanceTimersByTimeAsync(SLOW_MS * 2); // the first is still being said
+    expect(t.lost).not.toHaveBeenCalled();
+
+    t.engine.hush();
+    t.engine.speak('Three.', vi.fn()); // must wait for the second, which is under way
+    await vi.advanceTimersByTimeAsync(SLOW_MS - 1);
+    await t.sound(20);
+    await vi.advanceTimersByTimeAsync(SLOW_MS - 1);
+    expect(t.lost).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(t.lost).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the sound when there can be no worker', () => {
+    const close = vi.fn(async () => {});
+    const worker = () => {
+      throw new Error('no workers here');
+    };
+    expect(() => createNatural(vi.fn(), { worker, context: () => ({ close }) as never })).toThrow('no workers here');
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('lets go of everything when closed, and reports nothing afterwards', async () => {
     const t = setup();
     t.engine.speak('One.', vi.fn());

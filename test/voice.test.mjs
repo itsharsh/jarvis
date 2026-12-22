@@ -153,11 +153,11 @@ test('the natural voice gets everything still to say at once, in pieces short en
   voice.say('One. Two. Three. Four.');
   assert.deepEqual(engines[0].ready, ['Two.', 'Three.', 'Four.']);
 
-  const long = `${'word '.repeat(12).trim()}, ${'more '.repeat(12).trim()}, short, ${'last '.repeat(30).trim()}.`;
+  const long = `${'word '.repeat(11).trim()}, ${'more '.repeat(12).trim()}, short, ${'last '.repeat(30).trim()}.`;
   const parts = pieces(`Fine. ${long}`);
-  assert.ok(parts.every((p) => p.length <= 80));
+  assert.ok(parts.every((p) => p.length <= 60));
   assert.equal(parts.join(' '), `Fine. ${long}`);
-  assert.deepEqual(parts.slice(0, 2), ['Fine.', `${'word '.repeat(12).trim()},`]); // at a comma when there is one
+  assert.deepEqual(parts.slice(0, 2), ['Fine.', `${'word '.repeat(11).trim()},`]); // at a comma when there is one
 });
 
 test('hush also stops the system voice, which is not interruptible by speaking', () => {
@@ -214,6 +214,19 @@ test('the choice of voice takes effect at once, without losing the sentence', ()
   set.wanted = true;
   voice.choose(); // off: nothing is loaded
   assert.equal(engines.length, 1);
+});
+
+test('what is left to say is cut shorter when the natural voice takes over in the middle', () => {
+  const { voice, engines, set } = withNatural();
+  const long = (from) => `${Array.from({ length: 28 }, (_, i) => `word${from + i}`).join(' ')}.`; // under 200 characters
+  const text = `${long(10)} ${long(50)}`;
+  set.wanted = false;
+  voice.start(text);
+  set.wanted = true;
+  voice.choose();
+  const given = [...new Set([...engines[0].said, ...engines[0].ready])];
+  assert.ok(given.every((part) => part.length <= 60));
+  assert.equal(given.join(' '), text);
 });
 
 test('long text is split into short utterances without losing words', () => {
