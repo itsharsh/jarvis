@@ -15,6 +15,10 @@ npm run demo      # http://jarvis.localhost:3060
 
 The demo shows invented projects and agents on an 18 second loop. It reads and writes none of your files: what you send from the page stays in memory. `JARVIS_PORT` changes the port.
 
+## Host the demo
+
+`npm run build:demo` writes `web/dist-demo`: the demo as plain files, with no server. The story runs in the visitor's page, what they type stays there, and the page can connect nowhere. `vercel.json` holds the build and the headers for Vercel; any static host works.
+
 ## Set it up on your own work
 
 It shows the [Claude Code](https://claude.com/claude-code) sessions on this computer that were started in the folders you name, and their subagents.

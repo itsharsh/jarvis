@@ -4,19 +4,15 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { splitBackground } from './background.mjs';
+import { assemble } from './assemble.mjs';
 import { createChannel, createInbox } from './channel.mjs';
 import { config, HOSTS } from './config.mjs';
 import { createDemo } from './demo.mjs';
 import { parseBoard, parseFollowups, parseSessions, parseWork } from './data.mjs';
-import { openFollowups } from './followups.mjs';
 import { createDictation } from './dictate.mjs';
-import { closedIds, parsePending } from './pending.mjs';
 import { createRefresh } from './refresh.mjs';
 import { createScanner } from './scan.mjs';
-import { approves, readAnswers, toSnapshot, withFiled } from './snapshot.mjs';
-import { build } from './tree.mjs';
-import { arrange } from './work.mjs';
+import { approves } from './snapshot.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -169,35 +165,22 @@ export function createConsole({
           return null;
         }),
       ]);
-    const split = splitBackground(build(sessions, { now: now(), roots, silentMs }), {
-      sessions,
-      places,
-      lastIn,
-      now: now(),
-      hubName: config.name,
-    });
-    const nodes = arrange({
-      nodes: split.nodes,
-      groups: parsePending(tracker),
-      closed: closedIds(tracker),
-      board,
-      work,
-      followups: openFollowups(followups, talk?.answers ?? [], now()),
-      answered: readAnswers(talk?.items ?? {}, withFiled(talk?.answers ?? [], sessionList, talk?.items)).done,
-    });
-    return toSnapshot({
-      nodes,
+    return assemble({
       sessions,
       spend,
-      background: split.background,
+      lastIn,
+      tracker,
+      board,
+      work,
       sessionList,
-      titles: board?.items,
+      followups,
+      talk,
+      roots,
+      places,
+      silentMs,
       hubName: config.name,
-      ...talk,
-      boardAt: board?.at,
-      workAt: work?.at,
       refresh: refresh?.state(),
-      now: now(),
+      now,
       problems: [
         ...problems,
         ...(broken.has('followups.json') ? ['followups.json'] : []),

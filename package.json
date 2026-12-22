@@ -14,6 +14,7 @@
     "demo": "npm run build && node server.mjs --demo",
     "dev": "node --watch server.mjs --dev",
     "build": "vite build --config web/vite.config.mjs",
+    "build:demo": "vite build --config web/vite.demo.config.mjs",
     "test": "npm run test:server && npm run test:web",
     "test:server": "JARVIS_CONFIG= node --experimental-strip-types --test test/*.test.mjs test/*.test.ts",
     "test:web": "vitest run --config web/vite.config.mjs",

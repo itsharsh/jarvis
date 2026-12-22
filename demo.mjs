@@ -1,7 +1,6 @@
 // A made-up board for showing the console: `npm run demo`. Everything here is invented and held in memory,
 // and it takes the place of every file the console would read or write.
-import { randomUUID } from 'node:crypto';
-import { validate } from './channel.mjs';
+import { validate } from './entry.mjs';
 
 /** The story starts over after this long. */
 export const LOOP_MS = 18_000;
@@ -160,7 +159,7 @@ export function createDemo({ now = Date.now } = {}) {
         return { messages, answers: messages.filter((m) => m.type !== 'message'), items: QUESTIONS };
       },
       async append(entry) {
-        const record = { id: randomUUID(), at: now(), ...validate(entry) };
+        const record = { id: globalThis.crypto.randomUUID(), at: now(), ...validate(entry) };
         sent.push({ ...record, from: 'user' });
         return record;
       },

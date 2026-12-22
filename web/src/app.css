@@ -5,6 +5,26 @@
   height: 100dvh;
 }
 
+.credit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  padding: var(--space-1) var(--space-4) calc(var(--space-1) + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-dim);
+  font-size: var(--size-xs, 0.75rem);
+}
+
+.credit span:only-child {
+  margin-inline-start: auto;
+}
+
+.credit a {
+  color: inherit;
+}
+
 .app__main {
   position: relative;
   flex: 1;
