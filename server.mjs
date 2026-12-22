@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { assemble } from './assemble.mjs';
 import { createChannel, createInbox } from './channel.mjs';
@@ -13,6 +14,7 @@ import { createDictation } from './dictate.mjs';
 import { createRefresh } from './refresh.mjs';
 import { createScanner } from './scan.mjs';
 import { approves, refuseAnswer } from './snapshot.mjs';
+import { installed, voiceFile } from './voice-natural.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const TYPES = {
@@ -23,22 +25,31 @@ const TYPES = {
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
   '.ico': 'image/x-icon',
-  '.wasm': 'application/wasm', // the voice detector: its runtime and its model
+  '.wasm': 'application/wasm', // the voice detector and the natural voice: their runtime and models
+  '.mjs': 'text/javascript',
   '.onnx': 'application/octet-stream',
+  '.bin': 'application/octet-stream',
+  '.json': 'application/json',
 };
 /** A second start for the same thing this soon is a double click, not a new request. */
 const START_AGAIN_MS = 60_000;
 const FILE = /^\/(assets\/[\w-][\w.-]*|mic-worklet\.js|icon\.svg|favicon\.ico|apple-touch-icon\.png)?$/; // everything the build puts out, nothing else
+const VOICE = '/voice/kokoro/';
 const LOCKED = "base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const headers = (csp) => ({
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'cross-origin-resource-policy': 'same-origin',
+  // Keeps the page apart from other sites. Browsers give WebAssembly more than one core only then,
+  // and on one core the natural voice is slower than speech.
+  'cross-origin-opener-policy': 'same-origin',
+  'cross-origin-embedder-policy': 'require-corp',
   'content-security-policy': `default-src 'none'; ${csp}; ${LOCKED}`,
 });
-// 'wasm-unsafe-eval' lets the page compile WebAssembly, which the voice detector is, and nothing more: a script
-// still has to be a file from this server, and eval, inline and blob: scripts stay refused.
+// 'wasm-unsafe-eval' lets the page compile WebAssembly, which the voice detector and the natural voice
+// are, and nothing more: a script still has to be a file from this server, and eval, inline and blob: scripts
+// stay refused.
 const HEADERS = headers(
   "script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'",
 );
@@ -61,6 +72,7 @@ export function createConsole({
   places = [], // the folders set as background
   channel,
   dictate = null,
+  natural = null, // the natural voice: { ready, open }
   refresh: refreshing = null, // { command, everyMinutes } from the settings file
   vite = null,
   readTracker = async () => '',
@@ -232,6 +244,14 @@ export function createConsole({
     }
   }
 
+  /** Only names on the voice's own list are opened, so nothing else in the data folder can be asked for. */
+  async function sendVoice(name, res) {
+    const found = await natural?.open(name);
+    if (!found) return res.writeHead(404, HEADERS).end();
+    res.writeHead(200, { ...HEADERS, 'content-type': TYPES[path.extname(name)], 'content-length': found.bytes });
+    return pipeline(found.handle.createReadStream(), res).catch(() => {}); // the page went away
+  }
+
   async function handle(req, res) {
     const url = req.url.split('?')[0];
     if (url === '/inbox') {
@@ -252,6 +272,11 @@ export function createConsole({
       req.on('close', () => clients.delete(res));
       return tick();
     }
+    if (url === '/voice' && natural) {
+      const ready = await natural.ready();
+      return res.writeHead(200, { ...HEADERS, 'content-type': TYPES['.json'] }).end(JSON.stringify({ natural: ready }));
+    }
+    if (url.startsWith(VOICE)) return sendVoice(url.slice(VOICE.length), res);
     if (vite) {
       for (const [k, v] of Object.entries(DEV_HEADERS)) res.setHeader(k, v);
       return vite.middlewares(req, res, () => res.writeHead(404).end());
@@ -307,6 +332,7 @@ function ownData() {
     silentMs: (Number(process.env.JARVIS_SILENT_MINUTES) || 5) * 60_000,
     channel: createChannel({ dir }),
     dictate: (token) => createDictation({ token, dir }),
+    natural: { ready: () => installed(dir), open: (name) => voiceFile(dir, name) },
     scan: createScanner({
       claudeDir: process.env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'),
       roots,

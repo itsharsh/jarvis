@@ -12,6 +12,7 @@
   "scripts": {
     "start": "node server.mjs",
     "voice:model": "node voice-model.mjs",
+    "voice:natural": "node voice-natural.mjs",
     "demo": "npm run build && node server.mjs --demo",
     "dev": "node --watch server.mjs --dev",
     "build": "vite build --config web/vite.config.mjs",

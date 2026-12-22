@@ -10,6 +10,7 @@ import { createChannel } from '../channel.mjs';
 import { closedIds, parsePending } from '../pending.mjs';
 import { createScanner } from '../scan.mjs';
 import { allowed, createConsole } from '../server.mjs';
+import { FILES, FOLDER, installed, voiceFile } from '../voice-natural.mjs';
 
 // Synthetic data only.
 const NOW = 1_800_000_000_000;
@@ -279,7 +280,7 @@ async function serve(t, options) {
   const distDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-dist-'));
   fs.mkdirSync(path.join(distDir, 'assets'));
   const icons = ['icon.svg', 'favicon.ico', 'apple-touch-icon.png'];
-  const detector = ['assets/ort-a.b-1.wasm', 'assets/silero-1.onnx'];
+  const detector = ['assets/ort-a.b-1.wasm', 'assets/silero-1.onnx', 'assets/ort-a.b-1.mjs'];
   for (const f of ['index.html', 'mic-worklet.js', 'private.txt', 'assets/index-a_1.js', ...detector, ...icons])
     fs.writeFileSync(path.join(distDir, f), f);
   const { handle, stop } = createConsole({ roots: ROOTS, tickMs: 20, distDir, ...options });
@@ -337,6 +338,7 @@ test('server streams names but no content, and serves only the built page', asyn
     ['/apple-touch-icon.png', /^image\/png$/],
     ['/assets/ort-a.b-1.wasm', /^application\/wasm$/], // a charset would stop it from compiling as it streams
     ['/assets/silero-1.onnx', /^application\/octet-stream$/],
+    ['/assets/ort-a.b-1.mjs', /^text\/javascript/],
   ]) {
     const icon = await ask(url);
     icon.resume();
@@ -359,6 +361,9 @@ test('server streams names but no content, and serves only the built page', asyn
     page.headers['content-security-policy'].replace("'wasm-unsafe-eval'", ''),
     /unsafe|blob:|data:|https?:|\*/,
   );
+  // Isolated from other sites, which is what lets the natural voice use more than one processor core.
+  assert.equal(page.headers['cross-origin-opener-policy'], 'same-origin');
+  assert.equal(page.headers['cross-origin-embedder-policy'], 'require-corp');
 
   for await (const [name, data] of events()) {
     if (name !== 'message') continue;
@@ -368,6 +373,72 @@ test('server streams names but no content, and serves only the built page', asyn
     );
     assert.doesNotMatch(data, /SECRET|\/me\//);
     break;
+  }
+});
+
+test('serves the natural voice, once installed: its own files, to this page only', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voice-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const { ask } = await serve(t, {
+    scan: fixture().scan,
+    channel: talk(t),
+    natural: { ready: () => installed(dir), open: (name) => voiceFile(dir, name) },
+  });
+  const get = async (...a) => {
+    const res = await ask(...a);
+    let length = 0;
+    let text = '';
+    for await (const chunk of res) {
+      length += chunk.length;
+      if (length < 1000) text += chunk;
+    }
+    return { status: res.statusCode, headers: res.headers, length, text };
+  };
+  assert.equal((await get('/voice')).text, '{"natural":false}');
+  assert.equal((await get('/voice/kokoro/config.json')).status, 404);
+
+  for (const { name, bytes } of FILES) {
+    const file = path.join(dir, FOLDER, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, '');
+    fs.truncateSync(file, bytes); // the size is right and it takes no room
+  }
+  fs.writeFileSync(path.join(dir, 'answers.jsonl'), 'private');
+  fs.writeFileSync(path.join(dir, FOLDER, 'extra.json'), 'private');
+  assert.equal((await get('/voice')).text, '{"natural":true}');
+  for (const name of ['config.json', 'voices/bf_emma.bin']) {
+    const got = await get(`/voice/kokoro/${name}?x`);
+    const { bytes } = FILES.find((f) => f.name === name);
+    assert.deepEqual([got.status, got.length, got.headers['content-length']], [200, bytes, String(bytes)], name);
+    assert.match(got.headers['content-type'], /^application\/(json|octet-stream)$/);
+    assert.equal(got.headers['x-content-type-options'], 'nosniff');
+  }
+  for (const name of [
+    '',
+    'extra.json',
+    'voices',
+    'voices/af_heart.bin',
+    '../../answers.jsonl',
+    '..%2f..%2fanswers.jsonl',
+    '%2e%2e/%2e%2e/answers.jsonl',
+    'voices/../../../answers.jsonl',
+    'constructor',
+  ])
+    assert.equal((await get(`/voice/kokoro/${name}`)).status, 404, name);
+  for (const url of ['/voice', '/voice/kokoro/config.json']) {
+    assert.equal((await get(url, { host: 'evil.example' })).status, 403);
+    assert.equal((await get(url, { origin: 'http://evil.example' })).status, 403);
+    assert.equal((await get(url, { 'sec-fetch-site': 'cross-site' })).status, 403);
+    assert.equal((await get(url, {}, 'POST')).status, 405);
+  }
+});
+
+test('without a natural voice to serve, as in the demo, there is no such route', async (t) => {
+  const { ask } = await serve(t, { scan: fixture().scan, channel: talk(t) });
+  for (const url of ['/voice', '/voice/kokoro/config.json']) {
+    const res = await ask(url);
+    res.resume();
+    assert.equal(res.statusCode, 404);
   }
 });
 
