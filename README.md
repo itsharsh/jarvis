@@ -167,11 +167,11 @@ These environment variables are read:
 | `JARVIS_ROOTS`                                 | wins over `roots`; folders separated by `:`                |
 | `JARVIS_SILENT_MINUTES`                        | after how long without a word an agent shows as silent (5) |
 | `CLAUDE_CONFIG_DIR`                            | where Claude Code keeps its sessions (`~/.claude`)         |
-| `JARVIS_WHISPER_*`                             | dictation, see [VOICE.md](VOICE.md)                        |
+| `JARVIS_WHISPER_*`                             | speech to text, see [VOICE.md](VOICE.md)                   |
 
 ## Using it
 
-Click a card for its panel, or the orb to talk with Jarvis ([VOICE.md](VOICE.md)). Arrow keys move between cards, Enter opens one, Escape closes it.
+Click a card for its panel, or the orb to talk with Jarvis; with the optional natural voice you can interrupt it by speaking ([VOICE.md](VOICE.md)). Arrow keys move between cards, Enter opens one, Escape closes it.
 
 The top bar writes out only what is working and what needs you. The rest are icons: hover or focus one for its words. On a phone, tap an icon that only informs, or hold one that does something; there the bar writes out only what needs you. A problem always shows a `!` on its icon.
 
@@ -294,21 +294,22 @@ Only `POST /inbox` (your messages, answers and approvals) and `POST /dictate` (s
 | `web/src/deck`                   | the reusable card deck                             |
 | `web/src/panels`                 | item, ticket, agent and conversation panels        |
 | `web/src/theme`                  | design tokens; the rules are in `DESIGN.md`        |
-| `web/src/hooks`, `web/src/voice` | live stream, speech, microphone                    |
+| `web/src/hooks`, `web/src/voice` | live stream, speech, voices, microphone            |
 
 ## Security
 
-The server listens on loopback and refuses other hosts and origins. The built page runs under a strict policy: own scripts, styles and fonts only.
+The server listens on loopback and refuses other hosts and origins. The built page runs under a strict policy: own scripts, WebAssembly, styles and fonts only.
 `npm run dev` also allows inline scripts and styles, because Vite's hot reload needs them.
 
 ## Third-party
 
 The repository holds no font or picture files from others; `npm install` fetches the packages. The built page ships these, and what they depend on:
 
-| Package                                                                 | Licence |
-| ----------------------------------------------------------------------- | ------- |
-| `react`, `react-dom`, `three`, `@react-three/fiber`, `motion`           | MIT     |
-| `@fontsource-variable/geist`, `@fontsource-variable/geist-mono` (fonts) | OFL-1.1 |
+| Package                                                                                  | Licence                                                                                                         |
+| ---------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| `react`, `react-dom`, `three`, `@react-three/fiber`, `motion`                            | MIT                                                                                                             |
+| `@fontsource-variable/geist`, `@fontsource-variable/geist-mono` (fonts)                  | OFL-1.1                                                                                                         |
+| voice: `@ricky0123/vad-web`, `onnxruntime-web`, `kokoro-js`, `@huggingface/transformers` | see [VOICE.md](VOICE.md#licences): `kokoro-js` brings GPL-3.0 code, which matters if you pass the built page on |
 
 Development tools are listed in `package.json`, each under its own licence.
 
