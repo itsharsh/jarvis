@@ -248,8 +248,13 @@ export function createConsole({
   async function sendVoice(name, res) {
     const found = await natural?.open(name);
     if (!found) return res.writeHead(404, HEADERS).end();
-    res.writeHead(200, { ...HEADERS, 'content-type': TYPES[path.extname(name)], 'content-length': found.bytes });
-    return pipeline(found.handle.createReadStream(), res).catch(() => {}); // the page went away
+    try {
+      if (res.destroyed) return; // the page went away while the file was opened
+      res.writeHead(200, { ...HEADERS, 'content-type': TYPES[path.extname(name)], 'content-length': found.bytes });
+      await pipeline(found.handle.createReadStream(), res).catch(() => {}); // it went away half way
+    } finally {
+      await found.handle.close(); // does nothing when the stream has closed it
+    }
   }
 
   async function handle(req, res) {

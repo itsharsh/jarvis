@@ -433,6 +433,58 @@ test('serves the natural voice, once installed: its own files, to this page only
   }
 });
 
+test('closes a voice file however its request ends, also when the page has already gone', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jarvis-voice-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(console, 'error', () => {});
+  const file = path.join(dir, 'big');
+  fs.writeFileSync(file, '');
+  fs.truncateSync(file, 20_000_000);
+  const opened = [];
+  let bytes = 20_000_000;
+  let onceOpen = async () => {};
+  const { ask, port } = await serve(t, {
+    scan: fixture().scan,
+    channel: talk(t),
+    natural: {
+      open: async () => {
+        const handle = await fs.promises.open(file);
+        opened.push(handle);
+        await onceOpen();
+        return { handle, bytes };
+      },
+    },
+  });
+  const url = '/voice/kokoro/config.json';
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const leave = (when) =>
+    new Promise((resolve) => {
+      const req = http.get({ host: '127.0.0.1', port, path: url }, (res) => {
+        if (when === 'half way') res.once('data', () => req.destroy());
+      });
+      req.on('error', () => {}).on('close', resolve);
+      if (when === 'at once') onceOpen = () => wait(50, req.destroy()); // long enough for the server to notice
+    });
+
+  let length = 0;
+  for await (const chunk of await ask(url)) length += chunk.length;
+  assert.equal(length, bytes);
+  await leave('half way');
+  await leave('at once');
+  await leave('at once');
+  await wait(100);
+  onceOpen = async () => {};
+  bytes = 'not\na number'; // the headers cannot be written
+  const failed = await ask(url);
+  failed.resume();
+  assert.equal(failed.statusCode, 500);
+
+  for (let i = 0; i < 100 && opened.some((handle) => handle.fd !== -1); i++) await wait(10);
+  const left = opened.map((handle) => handle.fd !== -1);
+  await Promise.all(opened.map((handle) => handle.close().catch(() => {})));
+  assert.deepEqual(left, [false, false, false, false, false]);
+});
+
 test('without a natural voice to serve, as in the demo, there is no such route', async (t) => {
   const { ask } = await serve(t, { scan: fixture().scan, channel: talk(t) });
   for (const url of ['/voice', '/voice/kokoro/config.json']) {
