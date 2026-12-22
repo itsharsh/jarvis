@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createListener, DETECTED_PAUSE_SECONDS, NO_DETECTOR, PAUSE_SECONDS, type Detector } from './listen';
 import { MIC_BLOCKED, MIC_UNSUPPORTED } from './mic';
+import { TAIL_SECONDS } from './turns';
 
 const RATE = 16_000;
 const tick = () => new Promise((r) => setTimeout(r));
@@ -25,7 +26,14 @@ function setup(send = vi.fn(words), detector?: () => Promise<Detector>) {
     createMediaStreamSource: () => ({ connect: vi.fn() }),
     close: vi.fn(),
   };
-  const events = { hearing: vi.fn(), words: vi.fn(), utterance: vi.fn(), unusable: vi.fn(), notice: vi.fn() };
+  const events = {
+    hearing: vi.fn(),
+    interrupted: vi.fn(),
+    words: vi.fn(),
+    utterance: vi.fn(),
+    unusable: vi.fn(),
+    notice: vi.fn(),
+  };
   const listener = createListener({
     send,
     events,
@@ -47,8 +55,17 @@ function setup(send = vi.fn(words), detector?: () => Promise<Detector>) {
       await tick();
     }
   };
+  /** Feeds that many samples of each level, unbroken, in blocks of `size`. */
+  const play = async (level: number | number[], samples: number | number[], size: number) => {
+    const counts = [samples].flat();
+    const all = [level].flat().flatMap((each, i) => new Array<number>(Math.round(counts[i] ?? 0)).fill(each));
+    for (let at = 0; at < all.length; at += size) {
+      port.onmessage?.({ data: Float32Array.from(all.slice(at, at + size)) });
+      await tick();
+    }
+  };
   const phrases = () => send.mock.calls.filter(([, kind]) => kind !== 'draft');
-  return { listener, events, send, feed, track, context, phrases };
+  return { listener, events, send, feed, play, track, context, phrases };
 }
 
 /** How many seconds of a recording are a tone, and how long it is. */
@@ -153,7 +170,14 @@ describe('createListener', () => {
   });
 
   it('says why the mic cannot be used', async () => {
-    const events = { hearing: vi.fn(), words: vi.fn(), utterance: vi.fn(), unusable: vi.fn(), notice: vi.fn() };
+    const events = {
+      hearing: vi.fn(),
+      interrupted: vi.fn(),
+      words: vi.fn(),
+      utterance: vi.fn(),
+      unusable: vi.fn(),
+      notice: vi.fn(),
+    };
     await expect(createListener({ send: vi.fn(), events, env: {} }).start()).rejects.toThrow(MIC_UNSUPPORTED);
     const refused = createListener({
       send: vi.fn(),
@@ -344,20 +368,55 @@ describe('createListener', () => {
       expect(other.events.notice).not.toHaveBeenCalled();
     });
 
-    it('hears someone talk over Jarvis, with the start of what they said', async () => {
+    it('notices someone talking over Jarvis, once, and keeps nothing of it', async () => {
       const t = await start(fakeDetector());
       t.listener.mute(true, true);
       await t.feed(2, 0.1);
       await t.feed(0.2, 0.3); // a cough
       await t.feed(1, 0.1);
-      expect(t.events.hearing).not.toHaveBeenCalled();
-      await t.feed(0.5, 0.3);
-      expect(t.events.hearing.mock.calls).toEqual([[true]]);
+      expect(t.events.interrupted).not.toHaveBeenCalled();
+      await t.feed(0.3, 0.3);
+      expect(t.events.interrupted).toHaveBeenCalledTimes(1);
       t.listener.mute(false); // Jarvis has stopped
+      await t.feed(TAIL_SECONDS, 0.3);
+      await t.feed(3);
+      expect([t.events.hearing.mock.calls, t.events.utterance.mock.calls]).toEqual([[], []]);
+      expect(t.phrases()).toEqual([]);
+    });
+
+    it('puts no sample from before the end of the tail in what is sent, and every one from after it', async () => {
+      for (const size of [512, 1000, 1024, 1601]) {
+        for (const interruptible of [true, false]) {
+          const t = await start(fakeDetector());
+          t.listener.mute(true, interruptible);
+          await t.play(0.3, RATE, size);
+          t.listener.mute(false);
+          // One unbroken voice: 0.3 up to the last sample of the tail, 0.6 from the first one after it.
+          await t.play([0.3, 0.6], [TAIL_SECONDS * RATE, 2 * RATE], size);
+          await t.feed(1.5);
+          expect(t.events.utterance).toHaveBeenCalledTimes(1);
+          const sent = t.send.mock.calls.slice(1).map(([wav]) => [...new Int16Array(wav.slice(44))]);
+          const near = (level: number) => (sample: number) => Math.abs(sample / 32767 - level) < 0.01;
+          expect(sent.flatMap((wav) => wav.filter(near(0.3)))).toEqual([]);
+          expect(t.phrases().map(([wav]) => [...new Int16Array(wav.slice(44))].filter(near(0.6)).length)).toEqual([
+            2 * RATE,
+          ]);
+        }
+      }
+    });
+
+    it('starts the tail again when Jarvis goes on', async () => {
+      const t = await start(fakeDetector());
+      t.listener.mute(true, true);
+      t.listener.mute(false);
+      await t.feed(0.5);
+      t.listener.mute(true, true);
       await t.feed(0.5, 0.3);
-      await t.feed(1);
-      expect(t.events.utterance).toHaveBeenCalledTimes(1);
-      expect((t.phrases()[0]?.[0] as ArrayBuffer).byteLength).toBeGreaterThan(44 + 1.2 * RATE * 2);
+      expect(t.events.interrupted).toHaveBeenCalledTimes(1); // no tail is left over
+      t.listener.mute(false);
+      await t.feed(TAIL_SECONDS, 0.3);
+      await t.feed(2);
+      expect(t.events.utterance).not.toHaveBeenCalled();
     });
 
     it('stays deaf while Jarvis speaks when talking over it is not asked for, or cannot be told', async () => {
@@ -368,7 +427,8 @@ describe('createListener', () => {
       await plain.listener.start();
       plain.listener.mute(true, true);
       await plain.feed(2, 0.3);
-      expect([t.events.hearing.mock.calls, plain.events.hearing.mock.calls]).toEqual([[], []]);
+      for (const { events } of [t, plain])
+        expect([events.hearing.mock.calls, events.interrupted.mock.calls]).toEqual([[], []]);
     });
   });
 });

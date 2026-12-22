@@ -9,6 +9,8 @@ export interface VoiceUpdate {
   reason?: string;
   /** Speaking with a voice the browser can subtract from the microphone, so the person may talk over it. */
   interruptible?: boolean;
+  /** The natural voice's sound is playing now. Also true for a moment after `hush`, until it has ended. */
+  audible?: boolean;
   /** Something to tell the person, once. */
   notice?: string;
 }
@@ -40,7 +42,7 @@ export interface Voice {
 export interface VoiceOptions {
   synth?: unknown;
   Utterance?: unknown;
-  natural?: ((lost: () => void) => VoiceEngine) | null;
+  natural?: ((lost: () => void, audible: (on: boolean) => void) => VoiceEngine) | null;
   wantsNatural?: () => boolean;
   onState?: (update: VoiceUpdate) => void;
 }

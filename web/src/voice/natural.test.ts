@@ -32,14 +32,18 @@ function setup(resume = async () => {}) {
     },
   };
   const lost = vi.fn();
-  const engine = createNatural(lost, { worker: () => worker as never, context: () => context as never });
+  const heard: boolean[] = []; // what it said about its sound
+  const engine = createNatural(lost, (on) => heard.push(on), {
+    worker: () => worker as never,
+    context: () => context as never,
+  });
   const tell = async (data: FromWorker) => {
     worker.onmessage?.({ data });
     await settle();
   };
   const sound = (length: number) => tell({ sound: new Float32Array(length) });
   const asked = () => worker.postMessage.mock.calls.map(([m]) => (m as { text: string }).text);
-  return { engine, worker, context, played, lost, tell, sound, asked };
+  return { engine, heard, worker, context, played, lost, tell, sound, asked };
 }
 
 beforeEach(() => vi.useFakeTimers());
@@ -87,6 +91,34 @@ describe('createNatural', () => {
     await t.sound(40);
     expect(t.played[1]?.samples).toBe(40);
     expect(t.lost).not.toHaveBeenCalled();
+  });
+
+  it('is audible while its sound plays, not while it is made, and until it has really ended', async () => {
+    const t = setup();
+    await t.tell({ ready: true });
+    t.engine.speak('One.', () => t.engine.speak('Two.', vi.fn()));
+    t.engine.prepare('Two.');
+    t.engine.prepare('Three.');
+    expect(t.heard).toEqual([]);
+    await t.sound(10);
+    expect(t.heard).toEqual([true]);
+    t.played[0]?.onended?.();
+    expect(t.heard).toEqual([true, false]); // the second is still being made
+    await t.sound(20);
+    expect(t.heard).toEqual([true, false, true]);
+    t.engine.hush();
+    expect(t.heard).toHaveLength(3); // told to stop, not silent yet
+    t.engine.speak('Four.', vi.fn());
+    await t.sound(30); // the third, which was under way
+    await t.sound(40);
+    expect(t.heard).toHaveLength(4);
+    t.played[1]?.onended?.();
+    expect(t.heard.at(-1)).toBe(true); // the fourth plays by now
+    t.engine.close();
+    expect(t.heard.at(-1)).toBe(false);
+    const { length } = t.heard;
+    t.played[2]?.onended?.();
+    expect(t.heard).toHaveLength(length);
   });
 
   it('gives up when it cannot load, fails, or keeps the person waiting', async () => {
@@ -140,7 +172,9 @@ describe('createNatural', () => {
     const worker = () => {
       throw new Error('no workers here');
     };
-    expect(() => createNatural(vi.fn(), { worker, context: () => ({ close }) as never })).toThrow('no workers here');
+    expect(() => createNatural(vi.fn(), vi.fn(), { worker, context: () => ({ close }) as never })).toThrow(
+      'no workers here',
+    );
     expect(close).toHaveBeenCalledTimes(1);
   });
 

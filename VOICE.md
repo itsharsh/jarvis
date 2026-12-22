@@ -7,7 +7,7 @@ Speech is turned into text on this computer, so it needs two things that Jarvis 
 1. `brew install whisper-cpp` (macOS): the programs.
 2. `npm run voice:model`: the speech model, one download of about 570 MB from whisper.cpp's own page on Hugging Face, checked against a fixed checksum, kept in the data folder under `models/`.
 
-For a natural voice that you can interrupt by speaking, there is one optional step: `npm run voice:natural`. It fetches the Kokoro model and one voice, about 93 MB, from a fixed version on Hugging Face into `models/kokoro/`, each file checked the same way. Without it the browser's own voice is used. Run again, it replaces a file whose content is wrong. After `npm install` these two commands are the only things that download anything, and the page itself asks only this server. During the install, `onnxruntime-node` (which `@huggingface/transformers` brings and nothing here uses) has a script that fetches GPU files on 64-bit Linux; `ignore-scripts=true` in `.npmrc` keeps npm from running it. Another package manager may not read that setting the same way.
+For a natural voice that you can stop by speaking, there is one optional step: `npm run voice:natural`. It fetches the Kokoro model and one voice, about 93 MB, from a fixed version on Hugging Face into `models/kokoro/`, each file checked the same way. Without it the browser's own voice is used. Run again, it replaces a file whose content is wrong. After `npm install` these two commands are the only things that download anything, and the page itself asks only this server. During the install, `onnxruntime-node` (which `@huggingface/transformers` brings and nothing here uses) has a script that fetches GPU files on 64-bit Linux; `ignore-scripts=true` in `.npmrc` keeps npm from running it. Another package manager may not read that setting the same way.
 
 Until both are there, a click on Jarvis says which one is missing and what to run, and stops; typing in Conversation always works. The same goes for a microphone that is blocked, missing or not offered by the browser: the page says why and what to do. It needs a browser with a microphone for this page: Chrome, Edge or Safari on this computer. An app's built-in browser may refuse the microphone; open the page in Chrome then.
 
@@ -21,7 +21,8 @@ speech at once. After 2 minutes of silence it stops by itself (10 minutes if a r
 - With an item or ticket panel open, the message carries its `itemId` or `ticketKey`.
 - Only replies that answer this conversation are spoken (`reply --to <id>`). Others are shown.
 - After 10 s without a reply it says "On it" once.
-- To interrupt, click the orb, press Escape or, with the natural voice, just speak: see [Interrupting](#interrupting).
+- To interrupt, click the orb, press Escape or, with the natural voice, just speak and then say what you want once
+  it is quiet: see [Interrupting](#interrupting).
 - Silence, noise and the phrases whisper invents for them ("thank you", "you") are not sent.
 - Words and state show under the map and on the orb: listening, hearing you, thinking, speaking.
 
@@ -36,7 +37,7 @@ en-GB, then any English); with none, and no natural voice, replies are only show
 looks like it holds a secret or an email address is replaced by a notice. This is pattern matching, not a guarantee.
 
 Code: `web/src/voice/listen.ts` (the open mic), `speech.ts` and `detector.ts` (is it speech), `talk.ts` (the
-conversation), `voice.js` (speaking), `natural.ts` and `natural.worker.ts` (Kokoro). Transcription is the same as for
+conversation), `turns.ts` (who has the floor), `voice.js` (speaking), `natural.ts` and `natural.worker.ts` (Kokoro). Transcription is the same as for
 dictation, below.
 
 ### Telling speech from noise
@@ -48,26 +49,28 @@ instead, with a pause of 1.1 s, and the page says so.
 
 ### Interrupting
 
-With the natural voice the mic stays open while Jarvis speaks. When at least 8 of the last 15 frames (0.26 s within
-0.48 s) are speech with a chance of 0.8 or more, Jarvis stops, drops the rest of the reply, says on screen that it was
-interrupted and listens; what you said is the next message. A knock or a cough is shorter or scores lower.
+**Nothing the mic picks up while Jarvis can be heard, or in the 0.7 s after its sound has ended, is ever turned into
+text or sent.** So speaking over Jarvis only stops it; what you say on top of it is not heard. Say it once it is quiet.
 
-With the system voice, or without the detector, the mic is ignored until Jarvis has finished.
+With the natural voice, the mic is still judged while Jarvis speaks, but not kept. When at least 8 of the last 15 frames
+(0.26 s within 0.48 s) are speech with a chance of 0.8 or more, Jarvis stops, drops the rest of the reply and anything
+queued after it, and says on screen that it stopped and is listening. A knock or a cough is shorter or scores lower. New
+replies wait until you have spoken, or until it is clear that nobody will.
 
-The browser takes the natural voice out of what the mic hears, but not always completely. So that Jarvis does not
-answer itself, what interrupted it is compared with the last three things it said, in lower case and without
-punctuation. The measure is the share of the words heard that it said in the same order, within one stretch at most two
-words longer (`echo.ts`):
+- "Can be heard" is taken from the sound the page plays (`natural.ts`), not from what is queued. In a gap of more than
+  0.7 s between two pieces of a reply the mic is open: what you say there also stops Jarvis, and is sent.
+- The 0.7 s (`TAIL_SECONDS` in `turns.ts`) are for the sound to leave the speakers, which wireless ones do up to about
+  0.3 s late, fade in the room and come back through the mic. They also follow a reply that ended by itself.
+- If you talk on without a pause while Jarvis stops, the part after the 0.7 s is taken for a new sentence and sent
+  without its beginning. Stop, then say the whole of it.
 
-- **60% or more: it heard itself.** Nothing is sent, the page says so and advises headphones, and for the rest of the
-  conversation the mic is ignored while Jarvis speaks, as with the system voice.
-- **From 50% to 60%: unclear.** It is sent, but the next interruption sends nothing and closes the mic in the same way,
-  unless you said something while Jarvis was silent in between. An interruption without usable words counts as unclear.
-- **Below 50%: someone else.** It is sent.
+The browser takes the natural voice out of what the mic hears, but not always completely, so Jarvis may stop itself. If
+nothing that gets sent is begun within 4 s after the 0.7 s, the stop counts as false. After two false stops in one
+conversation, speaking no longer interrupts until the next conversation: the mic is ignored while Jarvis speaks, and the
+page says so and advises headphones. So an echo in the room can cut Jarvis off at most twice, with the replies still
+to be read in Conversation, and never becomes a message. This assumes that the echo has faded after 0.7 s.
 
-What this cannot do: an echo that whisper turns into quite different words passes for a person and is sent. If you
-interrupt with Jarvis's own words, or with one word it just used ("stop"), Jarvis stops but does not get the message;
-say it again. Speech is only ever a `message`, so in no case is anything approved.
+With the system voice, or without the detector, the mic is ignored until 0.7 s after Jarvis has finished.
 
 - **Assumption:** the browser cannot take the system voice out of what the mic hears, because it is not played by the
   page. To confirm it, let the system voice read a long reply through the speakers while recording the mic with echo
@@ -75,7 +78,9 @@ say it again. Speech is only ever a `message`, so in no case is anything approve
 - **Assumption:** the browser does take the natural voice out well enough, in a real room, that Jarvis does not stop
   itself. Tests without speakers cannot show this. To confirm it, turn the volume up, ask for a long reply and stay
   silent: it must read to the end. Then speak over it: it must stop. If it stops by itself, use headphones or turn the
-  natural voice off. The comparison above is for when this does not hold.
+  natural voice off.
+- **Assumption:** 0.7 s is enough; it was not measured in a room. To confirm it, turn the volume up, let a reply end and
+  stay silent: nothing may appear as said by you.
 
 ### What the page is allowed to do for this
 

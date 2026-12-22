@@ -145,7 +145,8 @@ export const NO_NATURAL =
 
 /**
  * Speaks with the natural voice when there is one and it is wanted, or else with the system's.
- * `natural(lost)` makes that voice; it calls `lost` when it cannot go on.
+ * `natural(lost, audible)` makes that voice; it calls `lost` when it cannot go on, and `audible` with true and
+ * false when its sound begins and has ended.
  */
 export function createVoice({
   synth = globalThis.speechSynthesis,
@@ -157,6 +158,7 @@ export function createVoice({
   let on = false;
   let voice = null; // the system's
   let engine = null; // the natural one, while it is used
+  let audible = false; // the natural voice's sound itself
   let failed = false;
   let queue = [];
   let current = null; // also keeps Chrome from discarding the utterance before it ends
@@ -170,6 +172,7 @@ export function createVoice({
       info.reason = synth && Utterance ? 'No on-device English voice' : 'This browser cannot speak';
     else if (on) info.voice = engine ? 'Kokoro' : voice.name;
     if (engine && current) info.interruptible = true;
+    if (audible) info.audible = true;
     const key = JSON.stringify(info);
     if (key !== last || notice) {
       last = key;
@@ -225,11 +228,16 @@ export function createVoice({
     engine = null;
     if (!wanted) return;
     try {
-      engine = natural(lost);
+      engine = natural(lost, sounds);
       queue = queue.flatMap((text) => pieces(text)); // it was cut for the system's voice
     } catch {
       lost();
     }
+  }
+
+  function sounds(now) {
+    audible = now;
+    report();
   }
 
   function lost() {

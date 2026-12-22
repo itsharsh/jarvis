@@ -171,7 +171,7 @@ These environment variables are read:
 
 ## Using it
 
-Click a card for its panel, or the orb to talk with Jarvis; with the optional natural voice you can interrupt it by speaking ([VOICE.md](VOICE.md)). Arrow keys move between cards, Enter opens one, Escape closes it.
+Click a card for its panel, or the orb to talk with Jarvis; with the optional natural voice you can stop it by speaking ([VOICE.md](VOICE.md)). Arrow keys move between cards, Enter opens one, Escape closes it.
 
 The top bar writes out only what is working and what needs you. The rest are icons: hover or focus one for its words. On a phone, tap an icon that only informs, or hold one that does something; there the bar writes out only what needs you. A problem always shows a `!` on its icon.
 

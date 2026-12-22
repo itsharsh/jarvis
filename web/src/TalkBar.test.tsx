@@ -2,7 +2,7 @@ import { act, render, renderHook, screen, waitFor } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useNaturalVoice } from './hooks/useNaturalVoice';
-import { TalkBar } from './TalkBar';
+import { TalkBar, TO_STOP } from './TalkBar';
 import { INTERRUPTED, type TalkState } from './voice/talk';
 
 const bar = (state: TalkState, natural?: { on: boolean; set: (on: boolean) => void }) => (
@@ -22,6 +22,19 @@ describe('the notice', () => {
 
   it('says where the whole reply is', () => {
     expect(INTERRUPTED).toContain('The whole reply is in Conversation.');
+  });
+});
+
+describe('how to stop Jarvis by speaking', () => {
+  it('is said while it works, with what it costs', () => {
+    const speaking = (stoppable: boolean) => (
+      <TalkBar state="speaking" words="" reply="" other="" notice="" stoppable={stoppable} />
+    );
+    const { rerender } = render(speaking(true));
+    expect(screen.getByText(`Jarvis is speaking. ${TO_STOP}`)).toBeTruthy();
+    expect(TO_STOP).toMatch(/does not hear what you say over it/);
+    rerender(speaking(false));
+    expect(screen.getByText('Jarvis is speaking')).toBeTruthy();
   });
 });
 

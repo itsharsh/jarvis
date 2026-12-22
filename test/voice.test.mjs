@@ -105,8 +105,8 @@ function withNatural({ voices = [v('Rishi', 'en-IN')], make } = {}) {
   const engines = [];
   const updates = [];
   const set = { wanted: true };
-  const natural = (lost) => {
-    const engine = { said: [], ready: [], hushed: 0, closed: false, lost };
+  const natural = (lost, audible) => {
+    const engine = { said: [], ready: [], hushed: 0, closed: false, lost, audible };
     engine.speak = (text, done) => engine.said.push(text) && (engine.done = done);
     engine.prepare = (text) => engine.ready.push(text);
     engine.hush = () => engine.hushed++;
@@ -145,6 +145,19 @@ test('the natural voice speaks in order, is given the next sentence early, and c
   voice.stop();
   assert.equal(engine.closed, true);
   assert.deepEqual(said(), []);
+});
+
+test('says when the natural voice sounds, also after hush until it has ended', () => {
+  const { voice, engines, updates } = withNatural();
+  const now = () => [updates.at(-1).state, updates.at(-1).audible];
+  voice.start('One. Two.');
+  assert.deepEqual(now(), ['speaking', undefined]); // still being made
+  engines[0].audible(true);
+  assert.deepEqual(now(), ['speaking', true]);
+  voice.hush();
+  assert.deepEqual(now(), ['idle', true]);
+  engines[0].audible(false);
+  assert.deepEqual(now(), ['idle', undefined]);
 });
 
 test('the natural voice gets everything still to say at once, in pieces short enough to start quickly', () => {

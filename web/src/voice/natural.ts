@@ -20,9 +20,13 @@ interface Parts {
 
 const spawn = () => new Worker(new URL('./natural.worker.ts', import.meta.url), { type: 'module' });
 
-/** Call from a click, or the browser will not play the sound. `lost` is called once, when it cannot go on. */
+/**
+ * Call from a click, or the browser will not play the sound. `lost` is called once, when it cannot go on.
+ * `audible` is told when sound begins and when it has really ended, which is a moment after `hush`.
+ */
 export function createNatural(
   lost: () => void,
+  audible: (on: boolean) => void = () => {},
   { worker: start = spawn, context: open = () => new AudioContext() }: Parts = {},
 ): VoiceEngine {
   const context = open();
@@ -40,6 +44,7 @@ export function createNatural(
   let made = new Map<string, Promise<Float32Array>>();
   let give: ((sound: Float32Array) => void) | null = null;
   let source: AudioBufferSourceNode | null = null;
+  const sounding = new Set<AudioBufferSourceNode>(); // also those told to stop that have not ended yet
   let turn = 0;
   let slow: ReturnType<typeof setTimeout> | undefined; // set while a sentence is due and not heard yet
 
@@ -91,12 +96,17 @@ export function createNatural(
     made = new Map();
   }
 
+  function ended(which: AudioBufferSourceNode) {
+    if (sounding.delete(which) && !sounding.size) audible(false);
+  }
+
   function close() {
     if (closed) return;
     closed = true;
     hush();
     worker.terminate();
     void context.close();
+    for (const each of [...sounding]) ended(each); // a closed context may not say so
   }
 
   worker.onerror = lose;
@@ -121,13 +131,16 @@ export function createNatural(
         made.delete(text);
         const buffer = context.createBuffer(1, sound.length, RATE);
         buffer.copyToChannel(sound as Float32Array<ArrayBuffer>, 0);
-        source = context.createBufferSource();
-        source.buffer = buffer;
-        source.connect(context.destination);
-        source.onended = () => {
+        const playing = (source = context.createBufferSource());
+        playing.buffer = buffer;
+        playing.connect(context.destination);
+        playing.onended = () => {
+          ended(playing);
           if (mine === turn) done();
         };
-        source.start();
+        sounding.add(playing);
+        audible(true);
+        playing.start();
       });
     },
     prepare: (text) => void ask(text),
