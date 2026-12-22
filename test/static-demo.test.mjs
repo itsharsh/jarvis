@@ -49,7 +49,7 @@ test('the static demo carries the story and the labels, and no way to a server',
   for (const file of ['og.png', 'icon.svg', 'favicon.ico']) assert.ok(files.includes(file), `missing: ${file}`);
   assert.ok(!files.includes('mic-worklet.js'));
   assert.deepEqual(
-    files.filter((f) => /\.(wasm|onnx)$|detector|kokoro/i.test(f)),
+    files.filter((f) => /\.(wasm|onnx)$|detector|natural|kokoro/i.test(f)),
     [],
   ); // the voice libraries stay out
 });

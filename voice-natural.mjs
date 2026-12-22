@@ -79,7 +79,7 @@ export async function fetchVoice({
       sha256,
       request,
       now,
-      begin: () => log(`Downloading ${name} (${Math.max(1, Math.round(bytes / 1e6))} MB) to ${folder}`),
+      begin: () => log(`Downloading ${name} (${bytes < 1e6 ? 'under 1' : Math.round(bytes / 1e6)} MB) to ${folder}`),
       progress: (percent) => bytes > 1e7 && log(`${percent}%`),
     });
   log('The natural voice is ready: reload the page and click Jarvis.');

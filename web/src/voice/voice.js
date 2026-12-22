@@ -1,6 +1,7 @@
 // Reads Jarvis's replies aloud in the page, using only voices that run on this computer.
 const MAX_WORDS = 60;
 const MAX_CHUNK = 200; // Chrome cuts off long utterances
+const MAX_PIECE = 80; // about 5 s of speech
 const WITHHELD = 'Part of this reply looks sensitive, so please read it on screen.';
 const REST = 'The rest is on screen.';
 
@@ -105,19 +106,29 @@ export function speakable(text, maxWords = MAX_WORDS) {
   return `${picked.join(' ')} ${REST}`;
 }
 
+/** Joins words or clauses again, as many as fit in each part. */
+function pack(bits, max) {
+  const parts = [];
+  let part = '';
+  for (const bit of bits) {
+    if (part && part.length + bit.length + 1 > max) {
+      parts.push(part);
+      part = bit;
+    } else part = part ? `${part} ${bit}` : bit;
+  }
+  return part ? [...parts, part] : parts;
+}
+
 /** Splits speakable text into utterances short enough to be read to the end. */
 export function chunks(text, max = MAX_CHUNK) {
-  return text.split(/(?<=[.!?])\s+/).flatMap((sentence) => {
-    const parts = [];
-    let part = '';
-    for (const word of sentence.split(' ')) {
-      if (part && part.length + word.length + 1 > max) {
-        parts.push(part);
-        part = word;
-      } else part = part ? `${part} ${word}` : word;
-    }
-    return part ? [...parts, part] : parts;
-  });
+  return text.split(/(?<=[.!?])\s+/).flatMap((sentence) => pack(sentence.split(' '), max));
+}
+
+/** The same for the natural voice, which is silent until a whole piece is made: shorter, and cut at commas. */
+export function pieces(text, max = MAX_PIECE) {
+  return chunks(text)
+    .flatMap((part) => (part.length > max ? pack(part.split(/(?<=[,;:])\s+/), max) : part))
+    .flatMap((part) => pack(part.split(' '), max));
 }
 
 // ---- voice ----
@@ -129,41 +140,61 @@ export function pickVoice(voices) {
   return local.find((v) => lang(v) === 'en-in') ?? local.find((v) => lang(v) === 'en-gb') ?? local[0] ?? null;
 }
 
+export const NO_NATURAL =
+  'The natural voice did not start in time, so this is the system voice: click Jarvis to stop it.';
+
+/**
+ * Speaks with the natural voice when there is one and it is wanted, or else with the system's.
+ * `natural(lost)` makes that voice; it calls `lost` when it cannot go on.
+ */
 export function createVoice({
   synth = globalThis.speechSynthesis,
   Utterance = globalThis.SpeechSynthesisUtterance,
+  natural = null,
+  wantsNatural = () => true,
   onState = () => {},
 } = {}) {
   let on = false;
-  let voice = null;
+  let voice = null; // the system's
+  let engine = null; // the natural one, while it is used
+  let failed = false;
   let queue = [];
   let current = null; // also keeps Chrome from discarding the utterance before it ends
   let last = '';
 
-  function report() {
-    const state = !on ? 'off' : !voice ? 'unavailable' : current ? 'speaking' : 'idle';
+  function report(notice) {
+    const able = engine || voice;
+    const state = !on ? 'off' : !able ? 'unavailable' : current ? 'speaking' : 'idle';
     const info = { state };
     if (state === 'unavailable')
       info.reason = synth && Utterance ? 'No on-device English voice' : 'This browser cannot speak';
-    else if (voice && on) info.voice = voice.name;
+    else if (on) info.voice = engine ? 'Kokoro' : voice.name;
+    if (engine && current) info.interruptible = true;
     const key = JSON.stringify(info);
-    if (key !== last) {
+    if (key !== last || notice) {
       last = key;
-      onState(info);
+      onState(notice ? { ...info, notice } : info);
     }
   }
 
   function next() {
-    if (!on || !voice || current || !queue.length) return report();
-    const utterance = (current = new Utterance(queue.shift()));
-    utterance.voice = voice;
-    utterance.lang = voice.lang;
+    if (engine && current) for (const text of queue) engine.prepare(text);
+    if (!on || !(engine || voice) || current || !queue.length) return report();
+    const turn = (current = { text: queue.shift() });
     const done = () => {
-      if (current === utterance) {
+      if (current === turn) {
         current = null;
         next();
       }
     };
+    if (engine) {
+      engine.speak(turn.text, done);
+      for (const text of queue) engine.prepare(text);
+      return report();
+    }
+    const utterance = (turn.utterance = new Utterance(turn.text));
+    utterance.voice = voice;
+    utterance.lang = voice.lang;
     utterance.onend = done;
     utterance.onerror = done;
     synth.speak(utterance);
@@ -176,10 +207,41 @@ export function createVoice({
     next();
   }
 
+  function cut() {
+    current = null;
+    if (engine) engine.hush();
+    else synth?.cancel();
+  }
+
+  /** Changes to the voice that is wanted now. What was being said is said again from its start. */
+  function pick() {
+    const wanted = Boolean(natural) && !failed && wantsNatural();
+    if (wanted === Boolean(engine)) return;
+    if (current) {
+      queue.unshift(current.text);
+      cut();
+    }
+    engine?.close();
+    engine = null;
+    if (!wanted) return;
+    try {
+      engine = natural(lost);
+    } catch {
+      lost();
+    }
+  }
+
+  function lost() {
+    failed = true;
+    pick();
+    report(NO_NATURAL);
+    next();
+  }
+
   function say(text) {
     if (!on) return;
     const clean = speakable(text);
-    if (clean) queue.push(...chunks(clean));
+    if (clean) queue.push(...(engine ? pieces : chunks)(clean));
     next();
   }
 
@@ -190,10 +252,13 @@ export function createVoice({
     start(brief) {
       if (on) return;
       on = true;
-      if (!synth || !Utterance) return report();
-      synth.addEventListener?.('voiceschanged', voicesChanged);
-      synth.cancel(); // anything left over from before a reload
-      voice = pickVoice(synth.getVoices());
+      failed = false;
+      if (synth && Utterance) {
+        synth.addEventListener?.('voiceschanged', voicesChanged);
+        synth.cancel(); // anything left over from before a reload
+        voice = pickVoice(synth.getVoices());
+      }
+      pick();
       say(brief);
     },
     stop() {
@@ -201,9 +266,22 @@ export function createVoice({
       on = false;
       queue = [];
       current = null;
+      engine?.close();
+      engine = null;
       synth?.removeEventListener?.('voiceschanged', voicesChanged);
       synth?.cancel();
       report();
+    },
+    hush() {
+      queue = [];
+      cut();
+      report();
+    },
+    choose() {
+      if (!on) return;
+      failed = false;
+      pick();
+      next();
     },
     say,
   };

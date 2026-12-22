@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chunks, createVoice, pickVoice, speakable } from '../web/src/voice/voice.js';
+import { chunks, createVoice, NO_NATURAL, pickVoice, pieces, speakable } from '../web/src/voice/voice.js';
 
 const v = (name, lang, localService = true) => ({ name, lang, localService });
 
@@ -96,6 +96,124 @@ test('reports a browser with no speech support', () => {
     states.map((s) => s.state),
     ['unavailable', 'off'],
   );
+});
+
+// ---- the natural voice ----
+
+function withNatural({ voices = [v('Rishi', 'en-IN')], make } = {}) {
+  const synth = fakeSynth(voices);
+  const engines = [];
+  const updates = [];
+  const set = { wanted: true };
+  const natural = (lost) => {
+    const engine = { said: [], ready: [], hushed: 0, closed: false, lost };
+    engine.speak = (text, done) => engine.said.push(text) && (engine.done = done);
+    engine.prepare = (text) => engine.ready.push(text);
+    engine.hush = () => engine.hushed++;
+    engine.close = () => (engine.closed = true);
+    engines.push(engine);
+    return engine;
+  };
+  const voice = createVoice({
+    synth,
+    Utterance,
+    natural: make ?? natural,
+    wantsNatural: () => set.wanted,
+    onState: (u) => updates.push(u),
+  });
+  return { synth, voice, engines, updates, set, said: () => synth.spoken.map((u) => u.text) };
+}
+
+test('the natural voice speaks in order, is given the next sentence early, and can be interrupted', () => {
+  const { voice, engines, updates, said } = withNatural();
+  voice.say('Ignored.');
+  assert.equal(engines.length, 0); // nothing is loaded before the click
+  voice.start();
+  const [engine] = engines;
+  voice.say('One. Two.');
+  assert.deepEqual([engine.said, engine.ready.at(-1)], [['One.'], 'Two.']);
+  assert.deepEqual([updates.at(-1).state, updates.at(-1).interruptible], ['speaking', true]);
+  engine.done();
+  voice.say('Three.');
+  assert.deepEqual([engine.said, engine.ready.at(-1)], [['One.', 'Two.'], 'Three.']);
+  voice.hush();
+  assert.deepEqual([engine.hushed, updates.at(-1).state, voice.on], [1, 'idle', true]);
+  engine.done(); // late
+  assert.deepEqual(engine.said, ['One.', 'Two.']);
+  voice.say('Four.');
+  assert.equal(engine.said.at(-1), 'Four.');
+  voice.stop();
+  assert.equal(engine.closed, true);
+  assert.deepEqual(said(), []);
+});
+
+test('the natural voice gets everything still to say at once, in pieces short enough to start quickly', () => {
+  const { voice, engines } = withNatural();
+  voice.start();
+  voice.say('One. Two. Three. Four.');
+  assert.deepEqual(engines[0].ready, ['Two.', 'Three.', 'Four.']);
+
+  const long = `${'word '.repeat(12).trim()}, ${'more '.repeat(12).trim()}, short, ${'last '.repeat(30).trim()}.`;
+  const parts = pieces(`Fine. ${long}`);
+  assert.ok(parts.every((p) => p.length <= 80));
+  assert.equal(parts.join(' '), `Fine. ${long}`);
+  assert.deepEqual(parts.slice(0, 2), ['Fine.', `${'word '.repeat(12).trim()},`]); // at a comma when there is one
+});
+
+test('hush also stops the system voice, which is not interruptible by speaking', () => {
+  const { synth, voice } = setup();
+  voice.start('One. Two.');
+  const { cancelled } = synth;
+  voice.hush();
+  synth.spoken[0].onend();
+  assert.deepEqual([synth.cancelled, synth.spoken.length, voice.on], [cancelled + 1, 1, true]);
+});
+
+test('the system voice takes over, from the same sentence, when the natural one fails', () => {
+  const { voice, engines, updates, said } = withNatural();
+  voice.start('One. Two.');
+  engines[0].lost();
+  assert.equal(engines[0].closed, true);
+  assert.deepEqual(said(), ['One.']);
+  assert.equal(updates.filter((u) => u.notice === NO_NATURAL).length, 1);
+  assert.equal(updates.at(-1).interruptible, undefined);
+  voice.stop();
+  voice.start(); // the next conversation tries again
+  assert.equal(engines.length, 2);
+
+  const thrown = withNatural({
+    make: () => {
+      throw new Error('no workers here');
+    },
+  });
+  thrown.voice.start('One.');
+  assert.deepEqual(thrown.said(), ['One.']);
+  assert.ok(thrown.updates.some((u) => u.notice === NO_NATURAL));
+
+  const silent = withNatural({ voices: [] });
+  silent.voice.start('One.');
+  assert.equal(silent.updates.at(-1).state, 'speaking'); // the natural voice needs no system voice
+  silent.engines[0].lost();
+  assert.equal(silent.updates.at(-1).state, 'unavailable');
+});
+
+test('the choice of voice takes effect at once, without losing the sentence', () => {
+  const { synth, voice, engines, set, said } = withNatural();
+  set.wanted = false;
+  voice.start('One. Two.');
+  assert.deepEqual([engines.length, said()], [0, ['One.']]);
+  set.wanted = true;
+  const { cancelled } = synth;
+  voice.choose();
+  assert.equal(synth.cancelled, cancelled + 1);
+  assert.deepEqual(engines[0].said, ['One.']);
+  set.wanted = false;
+  voice.choose();
+  assert.deepEqual([engines[0].closed, said()], [true, ['One.', 'One.']]);
+  voice.stop();
+  set.wanted = true;
+  voice.choose(); // off: nothing is loaded
+  assert.equal(engines.length, 1);
 });
 
 test('long text is split into short utterances without losing words', () => {
