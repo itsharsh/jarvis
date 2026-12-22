@@ -36,6 +36,18 @@ const panel = (items: ClosingItem[], more: Partial<ClosingSession> = {}, send = 
 const decided = { choice: 'drop' as const, at: 1 };
 
 describe('ClosePanel', () => {
+  it('shows a published text as settled, with no way to change it', async () => {
+    const decision = { choice: 'option' as const, optionId: 'publish', approved: true as const, note: 'Hi', at: 1 };
+    const { user } = panel([item('A', { decision }), item('B')]);
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    screen.getByText('You decided: Publish this text · Hi');
+    expect(screen.queryByRole('radio')).toBeNull();
+    cleanup();
+    panel([item('A', { decision })]);
+    screen.getByText('Publish this text · Hi');
+    expect(screen.queryByRole('button', { name: /^Change/ })).toBeNull();
+  });
+
   it('opens on the first undecided item and sends the choice with its note', async () => {
     const { send, update, user } = panel([
       item('A', { decision: decided }),

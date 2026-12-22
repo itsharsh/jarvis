@@ -5,6 +5,7 @@ import type { Question, Snapshot } from '../../../shared/types';
 import { SETTLE_MS } from '../deck';
 import { deckCards } from '../deckCards';
 import { QuickDecisions } from '../QuickDecisions';
+import { Conversation } from './Conversation';
 import { Prepared } from './Prepared';
 import { useEntries } from './store';
 import { failOnceSend, heldSend, node, okSend, snapshot } from './testKit';
@@ -37,7 +38,7 @@ const trays: Question = {
   options: [
     { id: 'publish', label: 'Publish this text' },
     { id: 'covered', label: 'Already covered' },
-    { id: 'skip', label: 'Skip for now' },
+    { id: 'skip', label: "Don't update" },
   ],
   doc: {
     target: { title: 'Garden guide', url },
@@ -114,7 +115,7 @@ describe.each([
     const send = okSend();
     const data = asking(trays);
     const view = render(<Page data={data} send={send} />);
-    await click('Skip for now');
+    await click("Don't update");
     expect(send.mock.calls).toEqual([[{ type: 'decision', ...about, optionId: 'skip' }]]);
     view.rerender(<Page data={asking(trays)} send={send} />);
     expect(screen.queryByRole('button', { name: 'Publish this text' })).toBeNull();
@@ -161,7 +162,7 @@ describe('a document update that changes while it is open', () => {
     const view = render(<Panel data={asking(trays)} send={send} />);
     view.rerender(<Panel data={asking(reworded)} send={send} />);
     expect(box('Text to publish').value).toBe('Sow in trays.');
-    expect([disabled('Publish this text'), disabled('Skip for now')]).toEqual([true, true]);
+    expect([disabled('Publish this text'), disabled("Don't update")]).toEqual([true, true]);
     await click('Show the new version');
     expect(box('Text to publish').value).toBe('Sow in pots.');
     await rush('Publish this text'); // the hand was still on the button
@@ -178,7 +179,81 @@ describe('a document update that changes while it is open', () => {
   });
 });
 
+describe('a question that comes back as a document update', () => {
+  const unsure: Question = { id: 'trays', question: 'Add trays?', rev: 'r0', kind: 'yesnomaybe' };
+  const options = [
+    { id: 'yes', label: 'Yes' },
+    { id: 'maybe', label: 'Not sure' },
+  ];
+
+  it.each([
+    ['the deck', DeckPage],
+    ['the panel', Panel],
+  ])('is open in %s, whatever was sent about the wording before', async (_, Page) => {
+    const send = okSend();
+    const view = render(<DeckPage data={asking({ ...unsure, options })} send={send} />);
+    await click('Not sure');
+    expect(send.mock.calls[0]?.[0]).toMatchObject({ maybe: true, rev: 'r0' });
+    view.unmount();
+    render(<Page data={asking(trays)} send={send} />);
+    expect(screen.queryByText(/^Answer sent/)).toBeNull();
+    await click('Publish this text');
+    expect(send.mock.calls[1]?.[0]).toMatchObject({ type: 'approve', rev: 'r1' });
+  });
+});
+
+describe('a publish in the conversation', () => {
+  const open = (data: Snapshot, send: Send) =>
+    render(<Conversation snapshot={data} send={send} onClose={() => undefined} />);
+
+  it('names the address and the place, and cannot send the words of an earlier click', async () => {
+    const send = failOnceSend();
+    const panel = render(<Panel data={asking(trays)} send={send} />);
+    await click('Publish this text');
+    type('Text to publish', 'Second thoughts.');
+    panel.unmount();
+    open(asking(trays), send);
+    const line = screen.getByText(/^Approved for/).textContent;
+    expect(line).toBe(`Approved for Sample item: ${action}\n${url}\nWhere: After “Sowing”\nSow in trays.`);
+    expect(screen.getByText(/Failed: offline/)).toBeTruthy();
+    expect(screen.getByText('Publish it again from its card.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out a place that was not given', () => {
+    const message = { ...about, id: 's1', at: '2020-01-01T10:00:00Z', type: 'approve' as const, action, target: url };
+    open({ ...asking(trays), sent: [{ ...message, text: 'Hi' }] }, okSend());
+    expect(screen.getByText(/^Approved for/).textContent).toBe(`Approved for Sample item: ${action}\n${url}\nHi`);
+  });
+});
+
 describe('after the answer', () => {
+  it('moves the focus to what was sent, unless it is elsewhere by then', async () => {
+    const { send, finish } = heldSend();
+    const view = render(<Panel data={asking(trays)} send={send} />);
+    waited += SETTLE_MS;
+    screen.getByRole('button', { name: 'Publish this text' }).focus();
+    await rush('Publish this text');
+    await act(async () => finish());
+    expect(document.activeElement).toBe(screen.getByText(/^Answer sent/));
+    view.unmount();
+
+    const other = heldSend();
+    render(
+      <>
+        <Panel data={asking({ ...trays, id: 'pots' })} send={other.send} />
+        <button type="button">Elsewhere</button>
+      </>,
+    );
+    await click('Publish this text');
+    const elsewhere = screen.getByRole('button', { name: 'Elsewhere' });
+    elsewhere.focus();
+    await act(async () => other.finish());
+    expect(screen.getByText(/^Answer sent/)).toBeTruthy();
+    expect(document.activeElement).toBe(elsewhere);
+  });
+
   it('shows in the panel what the server has', () => {
     const answer = { at: '2020-01-01T10:00:00Z', optionId: 'publish', text: 'Sow in trays.' };
     render(<Panel data={asking({ ...trays, answer })} send={okSend()} />);

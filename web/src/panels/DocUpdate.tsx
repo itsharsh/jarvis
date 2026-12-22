@@ -34,8 +34,8 @@ export function DocUpdate({ subject, question, snapshot, send, turn }: Props) {
     since.current = Date.now();
   }, [shown]);
 
-  // A send that worked counts at once, before the next update carries it.
-  const stored = entry?.status === 'sent' ? entry : undefined;
+  // A send that worked counts at once, before the next update carries it, but only for this wording.
+  const stored = entry?.status === 'sent' && entry.message.rev === question.rev ? entry : undefined;
   const answer =
     decisionOn(snapshot, subject, question) ??
     (stored && {
@@ -43,11 +43,19 @@ export function DocUpdate({ subject, question, snapshot, send, turn }: Props) {
       optionId: stored.message.optionId ?? 'publish',
       text: stored.message.text,
     });
+  const answered = Boolean(answer);
+  const clicked = useRef(false);
+  const status = useRef<HTMLParagraphElement>(null);
+  // The button that had the focus is gone. Whoever has moved on is left alone.
+  useLayoutEffect(() => {
+    if (answered && clicked.current && document.activeElement === document.body) status.current?.focus();
+  }, [answered]);
+
   if (answer)
     return (
       <div className="section">
         {!turn && <p className="text dim">{question.question}</p>}
-        <p className="text" role="status">
+        <p className="text" role="status" ref={status} tabIndex={-1}>
           Answer sent: {answerText({ optionId: answer.optionId }, question)}
         </p>
         {answer.text && <p className="quote text">{answer.text}</p>}
@@ -79,7 +87,10 @@ export function DocUpdate({ subject, question, snapshot, send, turn }: Props) {
           }
         : { type: 'decision', ...about, optionId };
     if (turn) turn.submit(() => dispatchOrThrow({ key, message, send }));
-    else void dispatch({ key, message, send });
+    else {
+      clicked.current = true;
+      void dispatch({ key, message, send });
+    }
   }
 
   return (

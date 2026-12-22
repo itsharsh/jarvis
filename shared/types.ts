@@ -125,6 +125,7 @@ export interface ClosingDecision {
   optionIds?: string[]; // several were picked
   note?: string;
   at: number;
+  approved?: true; // a text approved for publishing; it can no longer be changed
   result?: string; // set once acted on; it can no longer be changed
 }
 /** One step in settling a session: an item, or one question of an item with several. */

@@ -223,11 +223,11 @@ A `docupdate` question proposes a text for a page such as a wiki. You edit the t
 }
 ```
 
-- `question`, `target` and `proposed` are required. `url` is http or https, up to 1000 characters; `title` is one line, up to 200. `current` (what the page says now, read-only), `proposed` and `note` take up to 4000 characters. `place` is one line, up to 300, and can be edited.
-- `actions` picks the buttons and their order; without it all four show: `publish` (Publish this text), `covered` (Already covered), `keep` (Keep as is) and `skip` (Skip for now).
+- `question`, `target` and `proposed` are required. `url` is http or https, up to 1000 characters, without a user name or password; `title` is one line, up to 200. `current` (what the page says now, read-only), `proposed` and `note` take up to 4000 characters. `place` is one line, up to 300, and can be edited.
+- `actions` picks the buttons and their order; without it all four show: `publish` (Publish this text), `covered` (Already covered), `keep` (Keep as is) and `skip` (Don't update).
 - Publishing is an approval, so it is the only button that writes an `approve` line. It carries `questionId`, `rev`, `action` (`Publish this text to “Garden guide”`), `target` (the address), `place` unless it is empty, and `text`, exactly as it stood on the card. It allows that text on that page and nothing else.
 - The server refuses it if anything filed for the question has changed since the card was shown, or if the question already has an answer.
-- The other buttons write a `decision` with `optionId`. After any of them the card does not come back, `skip` included: to ask again, file it with a new `id`.
+- The other buttons write a `decision` with `optionId`. After any of them the card does not come back, `skip` included: to ask again, file it with a new `id`. "Next card" in the deck is what leaves it for later.
 
 ### Using the deck elsewhere
 

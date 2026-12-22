@@ -249,6 +249,8 @@ export function toSnapshot({
           rev: text(m.rev),
           questionId: text(m.questionId),
           action: text(m.action),
+          target: text(m.target),
+          place: text(m.place),
           ticketKey: text(m.ticketKey),
           sessionId: text(m.sessionId),
           anyway: m.anyway === true ? true : undefined,

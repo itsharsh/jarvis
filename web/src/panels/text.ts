@@ -38,7 +38,7 @@ export function time(at: string): string {
 
 /** One line saying what a message was, in the words of the map. */
 export function describe(message: InboxMessage, { nodes, prepared, closing }: Snapshot): string {
-  const { type, text, itemId, questionId, action, agentId, ticketKey, sessionId, anyway } = message;
+  const { type, text, itemId, questionId, action, target, place, agentId, ticketKey, sessionId, anyway } = message;
   const id = itemId ?? ticketKey;
   const about = nodes.find((n) => id && (n.itemId === id || n.ticketKey === id))?.label ?? id;
   if (type === 'review' || type === 'close') {
@@ -50,7 +50,8 @@ export function describe(message: InboxMessage, { nodes, prepared, closing }: Sn
   if (type === 'move') return `Move to a ticket or the Action board: ${about ?? id}`;
   if (type === 'drop') return `Drop: ${about ?? id}`;
   if (type === 'done') return `Mark as done: ${about ?? 'unnamed'}`;
-  if (type === 'approve') return [`Approved for ${about}: ${action}`, text].filter(Boolean).join('\n');
+  if (type === 'approve')
+    return [`Approved for ${about}: ${action}`, target, place && `Where: ${place}`, text].filter(Boolean).join('\n');
   if (type === 'decision') {
     const question = prepared.find((p) => p.itemId === id)?.questions?.find((q) => q.id === questionId);
     return [`${about}:`, questionId && question?.question, answerText(message, question)].filter(Boolean).join(' ');

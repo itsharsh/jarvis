@@ -12,7 +12,7 @@ export const DOC_ACTIONS = {
   publish: 'Publish this text',
   covered: 'Already covered',
   keep: 'Keep as is',
-  skip: 'Skip for now',
+  skip: "Don't update", // final: only a new question asks again
 };
 const MAX_OPTIONS = 12; // of a multi question
 const MAX_OPTION_ID = 80; // so that every one of them fits in one answer
@@ -27,9 +27,15 @@ export const need = (ok, message) => {
 const isLine = (v, max = 300) => typeof v === 'string' && LINE.test(v) && v.trim() !== '' && v.length <= max;
 const short = (v, max) => v === undefined || (typeof v === 'string' && v.length <= max);
 
-/** An address a page can link to. Kept short and plain, so that a full approval fits in one request. */
+/**
+ * An address a page can link to. Kept short and plain, so that a full approval fits in one request. No `@` in
+ * front of the path: what comes before it is a password, or made to look like the host.
+ */
 const isWebUrl = (v) =>
-  typeof v === 'string' && /^https?:\/\/[\x21-\x7e]+$/i.test(v) && v.length <= 1000 && URL.canParse(v);
+  typeof v === 'string' &&
+  /^(?=[\x21-\x7e]+$)https?:\/\/[^/?#\\@]+([/?#].*)?$/i.test(v) &&
+  v.length <= 1000 &&
+  URL.canParse(v);
 
 /** The text proposed for a page elsewhere, and which answers it offers. */
 function checkDocUpdate({ target, current, proposed, note, place, actions, options }) {

@@ -4,17 +4,32 @@ const time = (v) => Number(v) || Date.parse(v) || 0;
 const only = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
 const CHOICES = { decision: 'option', move: 'move', drop: 'drop' };
 
+/** Publishing a text is an approval, but it answers its question like any option, and for good. */
+const publishes = (a) => a.type === 'approve' && Boolean(a.target);
+const choiceOf = (a) => (publishes(a) ? 'option' : CHOICES[a.type]);
+const idOf = (a) => a.itemId ?? a.ticketKey;
+
 /** The filed decisions about an item: one, or a list when several questions were asked. */
 export const filedFor = (v) => [v].flat().filter((d) => d && typeof d === 'object');
 
 /** The answer in an inbox line, if it answers something that is asked about the item now. */
 function answer(line, asked) {
-  const choice = CHOICES[line.type];
+  const choice = choiceOf(line);
   if (choice !== 'option') return { choice, note: text(line.text), at: line.at };
   if (line.maybe) return undefined; // "not sure" decides nothing
   // A line that names no question can only be trusted when there is just one.
   const question = line.questionId ? asked.find((q) => q.id === line.questionId) : asked.length < 2 && asked[0];
   if (!question) return undefined;
+  // Checked against what was offered when it was sent; the server takes no other answer since.
+  if (publishes(line))
+    return only({
+      choice,
+      questionId: question.id,
+      optionId: 'publish',
+      approved: true,
+      note: text(line.text),
+      at: line.at,
+    });
   const picked = line.optionIds ?? (line.optionId ? [line.optionId] : []);
   if (picked.length ? !picked.every((id) => question.options?.some((o) => o.id === id)) : !text(line.text))
     return undefined;
@@ -40,7 +55,7 @@ function settle(asked, filed, lines) {
   const about = (question) => (d) => d.choice !== 'option' || d.questionId === question?.id;
   const steps = (asked.length ? asked : [undefined]).map((question) => {
     const mine = all.filter(about(question));
-    const last = whole ?? mine.findLast((d) => d.choice === 'option');
+    const last = whole ?? mine.findLast((d) => d.approved) ?? mine.findLast((d) => d.choice === 'option');
     const decision = mine.findLast((d) => d.result) ?? last;
     return { question, decision: decision && only({ ...decision, questionId: undefined }) };
   });
@@ -50,7 +65,7 @@ function settle(asked, filed, lines) {
 
 /** Where a session stands once the page's lines are counted with what is filed. */
 function standing(session, items, answers) {
-  const mine = answers.filter((a) => CHOICES[a.type] && !a.maybe && session.itemIds.includes(a.itemId));
+  const mine = answers.filter((a) => choiceOf(a) && !a.maybe && session.itemIds.includes(idOf(a)));
   const asks = answers.filter((a) => a.sessionId === session.id);
   const changed = Math.max(0, ...mine.map((a) => a.at));
   const undecided = items.some((i) => !i.decision);
@@ -60,7 +75,7 @@ function standing(session, items, answers) {
   const closed = session.state === 'closed' || (ready && asks.some((a) => a.type === 'close' && a.at > check.at));
   const asked = asks.some((a) => a.type === 'review' && a.at >= changed);
   const underWay =
-    session.state === 'checking' && mine.every((a) => filedFor(decided[a.itemId]).some((d) => a.at <= time(d.at)));
+    session.state === 'checking' && mine.every((a) => filedFor(decided[idOf(a)]).some((d) => a.at <= time(d.at)));
   return only({
     state: undecided ? 'open' : ready ? 'ready' : 'checking',
     closed,
@@ -78,7 +93,7 @@ function standing(session, items, answers) {
 export function closingSessions({ sessions, questions, answers = [], items = {}, title }) {
   return (sessions ?? []).map((s) => {
     const list = s.itemIds.flatMap((itemId) => {
-      const lines = answers.filter((a) => a.itemId === itemId && CHOICES[a.type]);
+      const lines = answers.filter((a) => idOf(a) === itemId && choiceOf(a));
       return settle(questions(items[itemId]) ?? [], s.decided[itemId], lines).map(({ question, decision }) =>
         only({
           itemId,

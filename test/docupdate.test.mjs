@@ -20,6 +20,14 @@ const trays = {
   note: 'The guide does not mention trays.',
   place: 'After “Sowing”',
 };
+// The host is not the one that is read first, or a password is in the address.
+const disguised = [
+  'https://wiki.example@evil.example/g',
+  'https://user:pw@wiki.example',
+  'https://@wiki.example/g',
+  'https:///wiki.example@evil.example/g',
+  'https:wiki.example',
+];
 const action = 'Publish this text to “Garden guide”';
 const asks = (items, answers = []) => readAnswers(items, answers).asked.get('A1');
 const items = { A1: { questions: [trays] } };
@@ -86,7 +94,7 @@ test('a document update reaches the page with its target, texts and actions', ()
       ['publish', 'Publish this text'],
       ['covered', 'Already covered'],
       ['keep', 'Keep as is'],
-      ['skip', 'Skip for now'],
+      ['skip', "Don't update"],
     ],
   );
   const [few] = asks({ A1: { ...trays, actions: ['skip', 'publish'] } });
@@ -107,7 +115,7 @@ test('ask refuses a document update the page could not show or send', async (t) 
   const channel = await channelIn(t);
   const ask = (patch) => cli(['ask', 'A1'], [JSON.stringify({ questions: [{ ...trays, ...patch }] })], channel);
   await ask({});
-  await ask({ target: { title: 'Guide', url: 'http://wiki.example/a?b=c#d' }, proposed: 'x'.repeat(4000) });
+  await ask({ target: { title: 'Guide', url: 'http://wiki.example:8080/@me/a?b=c@d#e' }, proposed: 'x'.repeat(4000) });
   await ask({ actions: ['covered'], current: undefined, note: undefined, place: undefined });
   for (const bad of [
     { question: '' },
@@ -115,7 +123,15 @@ test('ask refuses a document update the page could not show or send', async (t) 
     { target: url },
     { target: { title: '', url } },
     { target: { title: 'x'.repeat(201), url } },
-    ...['ftp://wiki.example', 'javascript:alert(1)', 'wiki', 7, 'https://wiki.example/a b', undefined].map((to) => ({
+    ...[
+      'ftp://wiki.example',
+      'javascript:alert(1)',
+      'wiki',
+      7,
+      'https://wiki.example/a b',
+      undefined,
+      ...disguised,
+    ].map((to) => ({
       target: { title: 'Guide', url: to },
     })),
     { target: { title: 'Guide', url: `https://wiki.example/${'x'.repeat(1000)}` } },
@@ -141,6 +157,7 @@ test('the wire format carries a target only on a complete approval', () => {
   for (const bad of [
     { ...publish, target: 'javascript:alert(1)' },
     { ...publish, target: { url } },
+    ...disguised.map((target) => ({ ...publish, target })),
     { ...publish, place: 'two\nlines' },
     { ...publish, place: 7 },
     { ...publish, text: ' \n' },
@@ -231,6 +248,39 @@ test('a session being closed offers the answers, not publishing', () => {
     session.items[0].options.map((o) => o.id),
     ['covered', 'keep', 'skip'],
   );
+});
+
+test('publishing settles the question in a session being closed, for good', () => {
+  const line = (more) => ({ ...publish, id: '1', at: 5, from: 'user', ...more });
+  const session = (answers, entry = items.A1, more = {}) =>
+    closingSessions({
+      sessions: [{ id: 's', title: 'Old work', itemIds: ['A1'], decided: {}, state: 'open', ...more }],
+      items: { A1: entry },
+      answers,
+      questions: () => asks({ A1: entry }),
+      title: (id) => id,
+    })[0];
+  const published = { choice: 'option', optionId: 'publish', approved: true, note: publish.text, at: 5 };
+  const settled = session([line()]);
+  assert.deepEqual(settled.items[0].decision, published);
+  assert.deepEqual([settled.state, settled.review], ['checking', true]);
+  // Also when it was sent from a ticket, or the question no longer offers it: the server takes no other answer.
+  assert.deepEqual(session([line({ itemId: undefined, ticketKey: 'A1' })]).items[0].decision, published);
+  assert.deepEqual(session([line()], { questions: [{ ...trays, actions: ['keep'] }] }).items[0].decision, published);
+  // Filed without a result, it is still an approval that was given.
+  const decided = { A1: { choice: 'option', questionId: 'trays', optionId: 'publish', at: 9 } };
+  assert.equal(session([line()], undefined, { decided }).items[0].decision.approved, true);
+  // An approval of the item's own action answers no question.
+  assert.equal(session([line({ target: undefined })]).items[0].decision, undefined);
+  assert.equal(
+    session([line()], undefined, { state: 'ready', check: { ok: true, notes: [], at: 4 } }).state,
+    'checking',
+  );
+});
+
+test('the page is told where a text was sent to', () => {
+  const { sent } = toSnapshot({ nodes: [], items, messages: [{ ...publish, id: '1', at: 5, from: 'user' }], now: 6 });
+  assert.deepEqual([sent[0].target, sent[0].place], [url, publish.place]);
 });
 
 test('the example in the README can be filed', async (t) => {
