@@ -7,7 +7,7 @@ A live map of work and the Claude Code agents doing it: product, vertical, ticke
 You need Node 22.12 or newer, git, and Chrome or Firefox. Tested on macOS.
 
 ```sh
-git clone https://github.com/itsharsh/jarvis-map.git jarvis
+git clone https://github.com/itsharsh/jarvis.git jarvis
 cd jarvis
 npm install
 npm run demo      # http://jarvis.localhost:3060
@@ -120,7 +120,7 @@ If you keep your rules for agents in a repository of your own, add this one as a
 
 ```sh
 cd my-ai-repo
-git submodule add https://github.com/itsharsh/jarvis-map.git jarvis
+git submodule add https://github.com/itsharsh/jarvis.git jarvis
 echo '{ "roots": ["~/Projects"] }' > jarvis.config.json
 cd jarvis && npm install && npm run build && npm start
 ```

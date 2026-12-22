@@ -27,10 +27,19 @@ const demoConfig = async () => (await import('../web/vite.demo.config.mjs')).def
 
 test('the static demo carries the story and the labels, and no way to a server', async () => {
   const { files, js, html } = await built(await demoConfig(), 'demo');
-  for (const want of ['Tide Clock', 'Demo, made-up projects', 'https://github.com/itsharsh/jarvis-map'])
+  for (const want of ['Tide Clock', 'Demo, made-up projects', 'https://github.com/itsharsh/jarvis'])
     assert.ok(js.includes(want), `missing: ${want}`);
   assert.ok(js.includes('Developed by') && js.includes('https://itsharsh.com'));
-  for (const never of ['EventSource', '/events', '/inbox', '/dictate', '/refresh', 'x-jarvis-token', 'getUserMedia'])
+  for (const never of [
+    'jarvis-map',
+    'EventSource',
+    '/events',
+    '/inbox',
+    '/dictate',
+    '/refresh',
+    'x-jarvis-token',
+    'getUserMedia',
+  ])
     assert.ok(!js.includes(never), `must not be in the demo: ${never}`);
   for (const want of ['og:title', 'og:description', 'og:image', 'twitter:card', 'name="description"'])
     assert.ok(html.includes(want), `missing: ${want}`);

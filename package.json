@@ -3,8 +3,8 @@
   "private": true,
   "license": "MIT",
   "author": "Harsh Kumar Singh (https://itsharsh.com)",
-  "homepage": "https://github.com/itsharsh/jarvis-map",
-  "repository": "github:itsharsh/jarvis-map",
+  "homepage": "https://github.com/itsharsh/jarvis",
+  "repository": "github:itsharsh/jarvis",
   "type": "module",
   "engines": {
     "node": ">=22.12.0"
