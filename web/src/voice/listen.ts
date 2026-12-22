@@ -250,7 +250,8 @@ export function createListener({ send, events, detector: load, env = browser() }
         early = request(audio(), 'phrase');
         early.catch(() => {}); // reported by whoever is given it
       }
-    } else if (live && !asking && length - drafted >= DRAFT_SECONDS * rate) {
+    } else if (silence === 0 && live && !asking && length - drafted >= DRAFT_SECONDS * rate) {
+      // Not in a silence: the text for the end of it would have to wait for this guess.
       drafted = length;
       const mine = blocks;
       void request(audio(), 'draft').then((text) => {

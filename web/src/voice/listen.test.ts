@@ -206,6 +206,17 @@ describe('createListener', () => {
       expect(t.events.utterance).toHaveBeenCalledTimes(1);
     });
 
+    it('starts no guess in a silence, where the final text would have to wait for it', async () => {
+      for (const spoken of [1.5, 1.6, 1.7, 1.8, 1.9]) {
+        const t = await start(fakeDetector());
+        await t.feed(spoken, 0.3);
+        await t.feed(0.1); // the frame in which it ends
+        const guesses = t.send.mock.calls.length;
+        await t.feed(1);
+        expect(t.send.mock.calls.slice(guesses).map(([, kind]) => kind)).toEqual(['phrase']);
+      }
+    });
+
     it('goes by loudness, and says so, when the detector does not load', async () => {
       const t = setup(undefined, () => Promise.reject(new Error('no wasm')));
       await t.listener.start();
