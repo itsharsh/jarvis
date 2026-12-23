@@ -175,6 +175,23 @@ describe('the deck in Jarvis', () => {
     expect(send.mock.calls.map(([m]) => m.type)).toEqual(['decision', 'decision']);
   });
 
+  it('posts an answer in own words marked as one', async () => {
+    const send = okSend();
+    render(<Page data={asking(paint)} send={send} />);
+    await click(/^Quick decisions/);
+    await click(/^Other/);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your own answer' }), { target: { value: 'Next week' } });
+    await click(/^Send$/);
+    expect(send).toHaveBeenCalledWith({
+      type: 'decision',
+      itemId: 'IT-1',
+      questionId: 'paint',
+      rev: 'r1',
+      other: true,
+      text: 'Next week',
+    });
+  });
+
   it('approves with the separate button, and leaves the question open', async () => {
     const send = okSend();
     render(<Page data={snap([{ itemId: 'IT-1', questions: [paint], action: 'Post it' }])} send={send} />);

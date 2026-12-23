@@ -1,10 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import './deck.css';
+import { OtherAnswer } from './OtherAnswer';
 import {
   buildAnswer,
+  buildOther,
   cardKey,
   deckState,
   optionForKey,
+  otherForKey,
   progress,
   type Card,
   type DeckAnswer,
@@ -60,6 +63,9 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [picks, setPicks] = useState<Record<string, string[]>>({});
+  /** The card whose own-words field is open. */
+  const [writing, setWriting] = useState<string>();
+  const otherChoice = useRef<HTMLElement>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<{ key: string; words: string }>();
   const sending = useRef(false);
@@ -127,10 +133,29 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   const note = (key && notes[key]) || '';
   const multi = current?.kind === 'multi';
   const custom = current?.kind === 'custom';
+  const open = key !== undefined && writing === key;
 
   function send(card: Card, ids: readonly string[]) {
     const answer = buildAnswer(card, ids, notes[cardKey(card)]);
     if (answer) void submit(card, () => onAnswer(card, answer));
+  }
+
+  function sendOther(card: Card) {
+    const answer = buildOther(card, picked, note);
+    if (answer) void submit(card, () => onAnswer(card, answer));
+  }
+
+  function closeOther() {
+    setWriting(undefined);
+    otherChoice.current?.focus();
+  }
+
+  function toggleOther(card: Card) {
+    const of_ = cardKey(card);
+    if (open) return closeOther();
+    // The field and the note box take turns with the same words, so nothing written is ever out of sight.
+    if (note) setNotes({ ...notes, [of_]: note.replace(/\s+/g, ' ') });
+    setWriting(of_);
   }
 
   async function submit(card: Card, answer: () => Promise<void>) {
@@ -167,11 +192,13 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
   }
 
   function onKeyDown(event: KeyboardEvent) {
+    // While an input method is composing, Escape is its own.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === 'Escape') {
       // Closes this only, not something open behind it.
       event.stopPropagation();
       event.preventDefault();
-      return close();
+      return open ? closeOther() : close();
     }
     const modified = event.ctrlKey || event.metaKey || event.altKey;
     // A held key must not answer the cards that follow.
@@ -184,6 +211,9 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
     if (option) {
       event.preventDefault();
       choose(current, option);
+    } else if (otherForKey(current, event.key)) {
+      event.preventDefault();
+      toggleOther(current);
     }
   }
 
@@ -259,11 +289,23 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
                       </button>
                     );
                   })}
+                  <OtherAnswer
+                    ref={otherChoice}
+                    multi={multi}
+                    open={open}
+                    number={current.options.length + 1}
+                    value={note}
+                    busy={busy}
+                    ready={Boolean(buildOther(current, picked, note))}
+                    onToggle={() => toggleOther(current)}
+                    onChange={(text) => setNotes({ ...notes, [key]: text })}
+                    onSend={() => sendOther(current)}
+                  />
                 </div>
               )}
               {custom ? (
                 <Extra card={current} render={renderExtra} busy={busy} onSubmit={submit} />
-              ) : (
+              ) : open ? null : (
                 <textarea
                   className="composer__box"
                   aria-label={current.options ? 'Note (optional)' : 'Your answer'}
@@ -274,7 +316,7 @@ export function Deck({ cards, onAnswer, onClose, renderExtra, title = 'Quick dec
                 />
               )}
               <div className="row">
-                {(multi || (!current.options && !custom)) && (
+                {((multi && !open) || (!current.options && !custom)) && (
                   <button
                     type="button"
                     className="button button--primary"

@@ -3,6 +3,7 @@ export { Deck, SETTLE_MS, type DeckProps, type Turn } from './Deck';
 export {
   buildAnswer,
   deckState,
+  MAX_OTHER,
   MAYBE,
   orderCards,
   type Card,

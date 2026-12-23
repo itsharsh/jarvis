@@ -2,10 +2,11 @@
 const TYPES = ['message', 'decision', 'approve', 'start', 'done', 'move', 'drop', 'review', 'close'];
 const LINES = ['optionId', 'questionId', 'action']; // one line of plain text
 const IDS = ['itemId', 'ticketKey', 'agentId', 'sessionId', 'draftId', ...LINES];
-const FIELDS = ['type', ...IDS, 'optionIds', 'maybe', 'rev', 'target', 'place', 'text', 'anyway'];
+const FIELDS = ['type', ...IDS, 'optionIds', 'maybe', 'other', 'rev', 'target', 'place', 'text', 'anyway'];
 export const ID = /^[\w.:-]{1,64}$/;
 export const LINE = /^\P{Cc}{1,300}$/u; // an option or question written as plain text is its own id
 export const MAX_TEXT = 4000; // the page says so too: web/src/panels/text.ts
+export const MAX_OTHER = 500; // the deck says so too: web/src/deck/logic.ts
 export const KINDS = ['choice', 'yesno', 'yesnomaybe', 'multi', 'docupdate'];
 /** What a document update can be answered with. Only `publish` allows anything, and it is sent as an approval. */
 export const DOC_ACTIONS = {
@@ -95,6 +96,16 @@ export function checkQuestion(q) {
   else checkOptions(q);
 }
 
+/**
+ * An answer in the user's own words, as one line without `|`: a reader may keep answers as lines split by it.
+ * `|` becomes `/`, so "a | b" still reads as two things; control characters and line breaks become spaces.
+ */
+export const oneLine = (text) =>
+  text
+    .replace(/\|/g, '/')
+    .replace(/[\p{Cc}\s]+/gu, ' ')
+    .trim();
+
 /** Checks a page entry and returns only the allowed fields. */
 export function validate(entry) {
   need(entry && typeof entry === 'object' && !Array.isArray(entry), 'body must be an object');
@@ -109,7 +120,7 @@ export function validate(entry) {
     need(entry[k] === undefined || (typeof entry[k] === 'string' && rule.test(entry[k])), `bad ${k}`);
   }
   need(text === undefined || (typeof text === 'string' && text.length <= MAX_TEXT), 'bad text');
-  const { optionIds, maybe, rev, questionId, target, place } = entry;
+  const { optionIds, maybe, other, rev, questionId, target, place } = entry;
   need(
     optionIds === undefined ||
       (Array.isArray(optionIds) &&
@@ -130,6 +141,13 @@ export function validate(entry) {
   // "Not sure" has to say which wording it was about, so that a new one asks again.
   need(!maybe || (questionId && rev), 'maybe needs questionId and rev');
   const said = Boolean(text?.trim());
+  // Own words in place of the choices offered, so they answer one question and cannot be empty.
+  need(other === undefined || (other === true && type === 'decision'), 'bad other');
+  need(!other || (questionId && rev), 'other needs questionId and rev');
+  need(!other || (optionId === undefined && !maybe), 'other goes alone or with optionIds');
+  const words = other && oneLine(text ?? '');
+  need(!other || words, 'other needs text');
+  need(!other || words.length <= MAX_OTHER, `other takes up to ${MAX_OTHER} characters`);
   // Publishing names the page, and says which card and words were on screen.
   need(target === undefined || isWebUrl(target), 'bad target');
   need(place === undefined || (target && isLine(place)), 'bad place');
@@ -150,5 +168,6 @@ export function validate(entry) {
   if (type === 'review' || type === 'close') need(sessionId, `${type} needs sessionId`);
   else need(sessionId === undefined, 'only review and close name a session');
   need(anyway === undefined || (type === 'close' && anyway === true), 'bad anyway');
-  return Object.fromEntries(FIELDS.filter((k) => entry[k] !== undefined).map((k) => [k, entry[k]]));
+  const taken = other ? { ...entry, text: words } : entry;
+  return Object.fromEntries(FIELDS.filter((k) => taken[k] !== undefined).map((k) => [k, taken[k]]));
 }

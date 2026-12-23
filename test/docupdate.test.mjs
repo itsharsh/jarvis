@@ -177,6 +177,8 @@ test('publishing is never a decision, and only offered actions are taken', () =>
   assert.equal(answer('covered'), undefined);
   assert.match(answer('publish'), /changed this question/);
   assert.match(answer('burn'), /changed this question/);
+  const own = { type: 'decision', itemId: 'A1', questionId: 'trays', other: true, text: 'Later' };
+  assert.match(refuseAnswer(items, own), /changed this question/);
   assert.match(answer('covered', { A1: { questions: [{ ...trays, actions: ['publish', 'keep'] }] } }), /changed/);
 });
 
