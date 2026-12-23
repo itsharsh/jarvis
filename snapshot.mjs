@@ -353,7 +353,7 @@ export function refusePublish(items, answers, { itemId, ticketKey, questionId, r
 /** Why a decision does not fit what is asked now; nothing when it does. */
 export function refuseAnswer(
   items,
-  { itemId, ticketKey, questionId, optionId, optionIds, maybe, rev },
+  { itemId, ticketKey, questionId, optionId, optionIds, maybe, other, rev },
   answers = [], // given to refuse a second word on a text that was published
 ) {
   const ids = optionIds ?? (optionId ? [optionId] : []);
@@ -363,6 +363,7 @@ export function refuseAnswer(
   if (!q || (rev && rev !== q.rev)) return CHANGED;
   if (answers.some((a) => (a.itemId ?? a.ticketKey) === (itemId ?? ticketKey) && publishes(a, q))) return ANSWERED;
   if (maybe) return q.kind === 'yesnomaybe' ? undefined : CHANGED;
+  if (other && q.doc) return CHANGED; // a text to publish has only its own buttons
   if (optionIds && q.kind !== 'multi') return CHANGED;
   // "maybe" is never a choice: it is sent as \`maybe: true\`. Nor is "publish": it takes an approval.
   const known = (id) =>

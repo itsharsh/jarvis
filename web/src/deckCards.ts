@@ -54,7 +54,7 @@ export function deckCards(snapshot: Snapshot, entries: readonly Entry[], now = t
 
 /** Sends a card's answer the way the panels do. It is only ever a `decision`, never an approval. */
 export function answerCard(card: JarvisCard, answer: DeckAnswer, send: Send): Promise<void> {
-  const { optionId, optionIds, maybe, text } = answer;
+  const { optionId, optionIds, maybe, other, text } = answer;
   return dispatchOrThrow({
     key: `answer:${card.slot}`,
     message: {
@@ -65,6 +65,7 @@ export function answerCard(card: JarvisCard, answer: DeckAnswer, send: Send): Pr
       ...(optionId !== undefined && { optionId }),
       ...(optionIds && { optionIds }),
       ...(maybe && { maybe }),
+      ...(other && { other }),
       ...(text && { text }),
     },
     send,

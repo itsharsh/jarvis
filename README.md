@@ -183,7 +183,7 @@ The map shows the tickets that are in progress or in the current sprint; the res
 
 ## Quick decisions
 
-The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and the whole draft, with their own approval button after it, and that approval is refused if the question, action or draft has changed since it was shown. The card on screen stays until it is answered or skipped; if it is reworded or withdrawn meanwhile, the deck says so before moving on.
+The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. The last choice on every card with options is **Other**: it opens a field for an answer in your own words, up to 500 characters, sent with Enter or Send; Escape closes the field. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and the whole draft, with their own approval button after it, and that approval is refused if the question, action or draft has changed since it was shown. The card on screen stays until it is answered or skipped; if it is reworded or withdrawn meanwhile, the deck says so before moving on.
 
 A question filed with `node channel.mjs ask ID` takes two optional fields: `unblocks` (`true` when agent work waits for it) and `kind`:
 
@@ -198,6 +198,8 @@ A question filed with `node channel.mjs ask ID` takes two optional fields: `unbl
 ```json
 { "questions": [{ "id": "paint", "question": "Paint the gate?", "kind": "yesno", "unblocks": true }] }
 ```
+
+An answer typed under **Other** is `other: true` with the words in `text`, and on a `multi` card also the `optionIds` picked. The server stores the words as one line: line breaks and control characters become spaces and `|` becomes `/`, so a script can copy answers into a file with one `|`-separated line each. It refuses empty words and more than 500 characters.
 
 `maybe` means "tell me more": it is never consent, and the question stays open, out of the deck, until it is filed again with different words. Each answer carries `rev`, the stamp of the wording it answers; the server refuses one that no longer matches.
 
@@ -244,7 +246,7 @@ A `docupdate` question proposes a text for a page such as a wiki. You edit the t
 
 A card that has just appeared ignores clicks and answer keys for `SETTLE_MS` (600 ms), as do the second click of a double click, a held key and a press that began on the card before; this covers whatever `renderExtra` shows too.
 
-It brings its own layout (`deck.css`) and takes its looks from the host's `modal`, `button`, `options`, `option`, `badge`, `composer__box` and `callout` classes and CSS variables. For `yesno` and `yesnomaybe` cards the host passes the options, with the ids `yes`, `no` and `maybe`.
+It brings its own layout (`deck.css`) and takes its looks from the host's `modal`, `button`, `options`, `option`, `badge`, `composer__box` and `callout` classes and CSS variables. For `yesno` and `yesnomaybe` cards the host passes the options, with the ids `yes`, `no` and `maybe`. The deck adds "Other" itself; its answer is `{ other: true, text }`, with `optionIds` on a `multi` card.
 
 A `custom` card has no answers of its own: `renderExtra` shows them, and calls `turn.submit(() => Promise<void>)` to answer. It runs one at a time (`turn.busy` meanwhile); resolving removes the card, rejecting keeps it and shows why.
 

@@ -252,6 +252,96 @@ describe('the deck', () => {
     }
   });
 
+  const field = () => screen.queryByRole<HTMLInputElement>('textbox', { name: 'Your own answer' });
+  const write = (value: string) =>
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your own answer' }), { target: { value } });
+
+  it.each([
+    ['yes or no', gate],
+    ['options', { ...shed, kind: 'choice' as const }],
+    ['maybe', shed],
+  ])('takes an answer in own words on a card with %s', async (_, card) => {
+    const { onAnswer } = deal([card]);
+    const choices = screen.getByRole('group', { name: 'Answers' }).querySelectorAll('button');
+    expect([...choices].at(-1)?.textContent).toMatch(/^Other/);
+    await click(button(/^Other/));
+    expect(document.activeElement).toBe(field());
+    expect(button(/^Other/).getAttribute('aria-expanded')).toBe('true');
+    expect(heading().textContent).toBe(card.question);
+    write('   ');
+    expect((button(/^Send$/) as HTMLButtonElement).disabled).toBe(true);
+    await press('Enter');
+    expect(onAnswer).not.toHaveBeenCalled();
+    write('1 coat, then see');
+    await press('Enter', { isComposing: true });
+    await press('Enter', { repeat: true });
+    expect(onAnswer).not.toHaveBeenCalled();
+    await press('Enter');
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(card, { other: true, text: '1 coat, then see' });
+  });
+
+  it('sends own words together with the ticks of a multi card', async () => {
+    const { onAnswer } = deal([tools]);
+    await press('2');
+    await click(screen.getByRole('checkbox', { name: /^Other/ }));
+    expect(document.activeElement).toBe(field());
+    expect(screen.queryByRole('button', { name: /Send answer/ })).toBeNull();
+    write('A drill');
+    await click(button(/^Send$/));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(tools, { other: true, optionIds: ['rake'], text: 'A drill' });
+  });
+
+  it('closes the field, not the deck, on Escape, wherever focus is on the card', async () => {
+    const { onAnswer, onClose } = deal([gate]);
+    await press('3');
+    await press('Escape', { isComposing: true });
+    expect(field()).toBeTruthy();
+    await press('Escape');
+    expect(field()).toBeNull();
+    expect(document.activeElement).toBe(button(/^Other/));
+    await press('3');
+    button(/^Other/).focus();
+    await press('Escape');
+    expect(field()).toBeNull();
+    await press('3');
+    await click(button(/^Other/));
+    expect(field()).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    await press('Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('keeps the same words in the note box and the field, and sends them with an option', async () => {
+    const { onAnswer } = deal([gate]);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Two\nlines' } });
+    await click(button(/^Other/));
+    expect(field()?.value).toBe('Two lines');
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    write('Only the front');
+    await press('Escape');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('Only the front');
+    await click(button(/^Other/));
+    await click(button(/^Yes/));
+    expect(onAnswer).toHaveBeenCalledExactlyOnceWith(gate, { optionId: 'yes', text: 'Only the front' });
+  });
+
+  it('takes digits and S as text, counts near the limit, and does not send past it', async () => {
+    const { onAnswer } = deal([gate]);
+    await click(button(/^Other/));
+    await press('1');
+    await press('s');
+    expect(heading().textContent).toBe('Paint the gate?');
+    write('x'.repeat(449));
+    expect(screen.queryByText(/characters/)).toBeNull();
+    write('x'.repeat(501));
+    expect(screen.getByText('501 of 500 characters')).toBeTruthy();
+    expect(field()?.getAttribute('aria-invalid')).toBe('true');
+    expect((button(/^Send$/) as HTMLButtonElement).disabled).toBe(true);
+    await press('Enter');
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
   it('moves cards in only for people who have not asked for less motion', () => {
     const card = () => document.querySelector<HTMLElement>('.deck__card');
     deal([gate]);

@@ -215,6 +215,7 @@ export interface InboxMessage {
   optionId?: string;
   optionIds?: string[]; // decision only: every option picked, for a `multi` question
   maybe?: true; // decision only: not sure yet, tell me more. Never consent.
+  other?: true; // decision only: `text` is the answer itself, not a note on an option
   rev?: string; // decision or approve: the wording that was on screen
   questionId?: string;
   action?: string; // approve only: the words the user saw
