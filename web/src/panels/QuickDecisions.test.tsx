@@ -24,13 +24,16 @@ beforeAll(() => {
 });
 
 // A person who reads each card before answering: the helpers wait.
-let waited = 0;
-const now = Date.now.bind(Date);
+// The clock stands still otherwise, so a slow run cannot outlast the guard.
+const wait = () => vi.advanceTimersByTime(SETTLE_MS);
 beforeEach(() => {
   sessionStorage.clear();
-  vi.spyOn(Date, 'now').mockImplementation(() => now() + waited);
+  vi.useFakeTimers({ toFake: ['Date'] });
 });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const paint: Question = {
   id: 'paint',
@@ -72,12 +75,12 @@ const opener = () => screen.queryByRole('button', { name: /^Quick decisions/ });
 const rush = (name: RegExp, detail = 1) =>
   act(async () => void fireEvent.click(screen.getByRole('button', { name }), { detail }));
 const click = (name: RegExp) => {
-  waited += SETTLE_MS;
+  wait();
   return rush(name);
 };
 const press = (key: string) =>
   act(async () => {
-    waited += SETTLE_MS;
+    wait();
     fireEvent.keyDown(document.activeElement ?? document.body, { key });
   });
 

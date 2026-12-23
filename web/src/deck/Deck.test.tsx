@@ -37,11 +37,11 @@ beforeAll(() => {
   };
 });
 // A person who reads each card before answering: the helpers wait, `fireEvent` alone does not.
-let waited = 0;
-const wait = () => (waited += SETTLE_MS);
-const now = Date.now.bind(Date);
-beforeEach(() => void vi.spyOn(Date, 'now').mockImplementation(() => now() + waited));
+// The clock stands still otherwise, so a slow run cannot outlast the guard.
+const wait = () => vi.advanceTimersByTime(SETTLE_MS);
+beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
