@@ -234,6 +234,11 @@
   text-align: center;
   pointer-events: none;
 }
+
+/* Only a notice is left, saying why it stopped and what to do: never cut it off. */
+.talk[data-state='off'] {
+  max-height: none;
+}
 .talk p {
   margin: 4px 0;
 }

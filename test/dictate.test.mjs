@@ -150,9 +150,36 @@ test('refuses a caller that is not on this computer', async (t) => {
 
 test('says when the program or model is missing', async (t) => {
   const noModel = await setup(t, { model: false });
-  assert.deepEqual(await noModel.post(), [503, { error: 'dictation not installed: model is missing' }]);
-  const noBin = await setup(t, { env: { JARVIS_WHISPER_BIN: '/nonexistent/whisper-cli' } });
-  assert.deepEqual(await noBin.post(), [503, { error: 'dictation not installed: whisper-cli is missing' }]);
+  assert.deepEqual(await noModel.post(), [
+    503,
+    {
+      error:
+        'Voice is not set up on this computer: the speech model is missing. In the Jarvis folder run: npm run voice:model (one download, about 570 MB).',
+    },
+  ]);
+  const ownModel = await setup(t, { env: { JARVIS_WHISPER_MODEL: '/nonexistent/model.bin' } });
+  assert.match((await ownModel.post())[1].error, /the speech model is missing\. Check JARVIS_WHISPER_MODEL\.$/);
+  const noBin = await setup(t, { bins: ['/nonexistent/whisper-cli'] });
+  assert.deepEqual(await noBin.post(), [
+    503,
+    {
+      error:
+        'Voice is not set up on this computer: whisper-cli is missing. Install whisper.cpp (on macOS: brew install whisper-cpp).',
+    },
+  ]);
+  // A path set by hand is not fixed by installing anything.
+  const ownBin = await setup(t, { env: { JARVIS_WHISPER_BIN: '/nonexistent/whisper-cli' } });
+  assert.match((await ownBin.post())[1].error, /whisper-cli is missing\. Check JARVIS_WHISPER_BIN\.$/);
+  const ownServer = await setup(t, { env: { JARVIS_WHISPER_SERVER_BIN: '/nonexistent/whisper-server' } });
+  assert.match(
+    (await ownServer.post(undefined, { 'x-jarvis-live': 'draft' }))[1].error,
+    /whisper-server is missing\. Check JARVIS_WHISPER_SERVER_BIN\.$/,
+  );
+  const emptyModel = await setup(t, { model: false });
+  await fs.writeFile(path.join(emptyModel.dir, 'models', 'ggml-large-v3-turbo-q5_0.bin'), '');
+  assert.match((await emptyModel.post())[1].error, /the speech model is missing/);
+  // Silence is asked first, to find this out before anything is said.
+  assert.equal((await noModel.post(toWav(pcm(1600, 0))))[0], 503);
 });
 
 test('one at a time', async (t) => {
@@ -240,7 +267,10 @@ test('live text keeps the same checks and says when the server is missing', asyn
   assert.equal((await post(undefined, { 'x-jarvis-live': 'draft', 'x-jarvis-token': 'bad' }))[0], 403);
   assert.deepEqual(await post(undefined, { 'x-jarvis-live': 'draft' }), [
     503,
-    { error: 'dictation not installed: whisper-server is missing' },
+    {
+      error:
+        'Voice is not set up on this computer: whisper-server is missing. Install whisper.cpp (on macOS: brew install whisper-cpp).',
+    },
   ]);
   assert.deepEqual([audioContext('phrase', 32000), audioContext('draft', 32000 * 20)], [0, 1128]);
 });

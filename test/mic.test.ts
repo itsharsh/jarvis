@@ -7,6 +7,11 @@ import {
   cutPoint,
   encodeWav,
   hasSpeech,
+  MIC_BLOCKED,
+  MIC_FAILED,
+  MIC_MISSING,
+  MIC_UNSUPPORTED,
+  micProblem,
   postDictation,
   resample,
   type MicUpdate,
@@ -135,8 +140,10 @@ test('stops by itself at two minutes and sends no more than that', async () => {
 
 test('reports refusal, failures and an unusable page', async () => {
   for (const [name, reason] of [
-    ['NotAllowedError', 'Microphone permission was refused'],
-    ['NotFoundError', 'Could not start the microphone'],
+    ['NotAllowedError', MIC_BLOCKED],
+    ['SecurityError', MIC_BLOCKED],
+    ['NotFoundError', MIC_MISSING],
+    ['NotReadableError', MIC_FAILED],
   ]) {
     const { mic, log } = fakeBrowser({ refuse: name });
     await mic.start();
@@ -154,6 +161,11 @@ test('reports refusal, failures and an unusable page', async () => {
   const states: string[] = [];
   await createMic({ env: {}, onState: (s) => states.push(s.state), send: async () => '' }).start();
   assert.deepEqual(states, ['error']);
+  assert.equal(micProblem(), MIC_UNSUPPORTED);
+  // Each says what to do, not only what went wrong.
+  assert.match(MIC_UNSUPPORTED, /Open this page in Chrome, Edge or Safari/);
+  assert.match(MIC_BLOCKED, /Allow it for this page.*privacy settings.*or open this page in Chrome/);
+  assert.match(MIC_MISSING, /Connect one/);
 });
 
 test('Escape while transcribing drops the answer', async () => {

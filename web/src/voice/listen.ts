@@ -1,7 +1,7 @@
 // Hands-free listening for a conversation: the mic stays open, and each thing said is handed on as
 // text once a pause follows it. It never sends anything itself.
 /* eslint-disable @typescript-eslint/no-explicit-any -- the browser audio parts are loose on purpose, so tests can pass small fakes */
-import { encodeWav, resample, type LiveKind, type MicEnv } from './mic';
+import { encodeWav, micProblem, resample, type LiveKind, type MicEnv } from './mic';
 
 const FRAME_SECONDS = 0.03;
 const QUIET = 0.01; // RMS below this is never speech
@@ -20,6 +20,8 @@ export interface ListenEvents {
   words(text: string): void;
   /** One finished utterance. Resolves with its text, or rejects with a readable Error. */
   utterance(text: Promise<string>): void;
+  /** This computer cannot turn speech into text. `reason` says what is missing and what to do. */
+  unusable(reason: string): void;
 }
 
 export interface ListenOptions {
@@ -114,6 +116,27 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
     return result;
   }
 
+  /**
+   * A moment of silence loads the model now, so the first words are not kept waiting. It also finds out
+   * at once whether speech can be turned into text here: 503 means a program or the model is missing,
+   * 403 that the page is older than the server and must be reloaded.
+   */
+  function warm() {
+    const quiet = encodeWav(new Float32Array(1600));
+    const refused = (e: any) => e.status === 503 || e.status === 403;
+    asking++;
+    queue = queue
+      .then(() => send(quiet, 'draft'))
+      .catch((e: any) => {
+        if (!refused(e)) return; // busy or a hiccup: the first words will tell
+        if (e.status === 503) live = false; // perhaps only the quick transcriber is missing
+        return send(quiet).catch((again: any) => {
+          if (refused(again) && !stopped) events.unusable(again.message);
+        });
+      })
+      .finally(() => asking--);
+  }
+
   function finish() {
     const text = early ?? request(audio(), 'phrase');
     early = null;
@@ -174,7 +197,7 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
 
   return {
     async start() {
-      if (!getUserMedia || !AudioContext || !AudioWorkletNode) throw new Error('This page cannot use the microphone');
+      if (!getUserMedia || !AudioContext || !AudioWorkletNode) throw new Error(micProblem());
       try {
         context = new AudioContext(); // created inside the click, or Safari keeps it suspended
         const got = await getUserMedia({
@@ -190,14 +213,11 @@ export function createListener({ send, events, env = browser() }: ListenOptions)
         node.port.onmessage = ({ data }: { data: Float32Array }) => take(data);
         context.createMediaStreamSource(stream).connect(node);
         node.connect(context.destination); // the worklet writes no output, so this stays silent
-        // A moment of silence loads the model now, so the first words are not kept waiting.
-        void request(encodeWav(new Float32Array(1600)), 'draft');
+        warm();
       } catch (e: any) {
         release();
         if (stopped) return;
-        throw new Error(
-          e.name === 'NotAllowedError' ? 'Microphone permission was refused' : 'Could not start the microphone',
-        );
+        throw new Error(micProblem(e));
       }
     },
     stop() {

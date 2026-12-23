@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { InboxMessage, Reply } from '../../../shared/types';
 import type { ListenEvents } from './listen';
-import { createTalk, IDLE_STOP, NO_VOICE, worthSending, type TalkUpdate } from './talk';
+import { createTalk, IDLE_STOP, NO_VOICE, TYPE_INSTEAD, worthSending, type TalkUpdate } from './talk';
 import type { VoiceUpdate } from './voice.js';
 
 const reply = (id: string, inReplyTo?: string): Reply => ({
@@ -170,6 +170,21 @@ describe('createTalk', () => {
     t.ears.start.mockRejectedValueOnce(new Error('Microphone permission was refused'));
     t.talk.toggle();
     await tick();
-    expect(t.last()).toMatchObject({ state: 'off', notice: 'Microphone permission was refused' });
+    expect(t.last()).toMatchObject({ state: 'off', notice: `Microphone permission was refused ${TYPE_INSTEAD}` });
+  });
+
+  it('stops and says what to do when speech cannot be turned into text', async () => {
+    const t = setup();
+    t.talk.toggle();
+    t.events().unusable('Voice is not set up on this computer: the speech model is missing.');
+    expect(t.last()).toEqual({
+      state: 'off',
+      words: '',
+      reply: '',
+      other: '',
+      notice: `Voice is not set up on this computer: the speech model is missing. ${TYPE_INSTEAD}`,
+    });
+    expect([t.ears.stop.mock.calls.length, t.voice.stop.mock.calls.length]).toEqual([1, 1]);
+    expect(TYPE_INSTEAD).toBe('Open Conversation to type instead.');
   });
 });
