@@ -17,7 +17,7 @@ The demo shows invented projects and agents on an 18 second loop. It reads and w
 
 ## Host the demo
 
-`npm run build:demo` writes `web/dist-demo`: the demo as plain files, with no server. The story runs in the visitor's page, what they type stays there, and the page can connect nowhere. `vercel.json` holds the build and the headers for Vercel; any static host works.
+`npm run build:demo` writes `web/dist-demo`: the demo as plain files, with no server. The story runs in the visitor's page, what they type stays there, and the page can connect nowhere. `vercel.json` holds the build and the headers for Vercel; any static host works. Pushes and merges do not deploy the hosted demo, because every automatic build uses up the daily Vercel limit: it is deployed by hand on request, with **Deployments → Create Deployment** in Vercel and the branch `main` (**Redeploy** repeats an existing deployment), or by merging a pull request that sets `git.deploymentEnabled` back to `true` for a while.
 
 ## Set it up on your own work
 
