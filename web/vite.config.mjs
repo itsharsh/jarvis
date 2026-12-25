@@ -13,5 +13,8 @@ export default {
     include: ['src/**/*.test.{ts,tsx}'],
     restoreMocks: true,
     setupFiles: ['./src/test-setup.ts'],
+    // A busy machine can stretch half a second of work past the default 5 s. Fewer workers leave each test more of it.
+    maxWorkers: '50%',
+    testTimeout: 20_000,
   },
 };

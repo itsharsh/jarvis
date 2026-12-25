@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { cli, createChannel, InputError, validate } from '../channel.mjs';
+import { MAX_OTHER, oneLine } from '../entry.mjs';
 import { closingSessions } from '../closing.mjs';
 import { createConsole } from '../server.mjs';
 import { readAnswers, refuseAnswer, toSnapshot } from '../snapshot.mjs';
@@ -79,6 +80,39 @@ test('the wire format takes several options and maybe, and nothing that muddles 
     assert.throws(() => validate(bad), InputError, JSON.stringify(bad));
 });
 
+test('an answer in own words is kept as one line that a "|" separated file can hold', () => {
+  for (const [typed, kept] of [
+    ['  Paint it green  ', 'Paint it green'],
+    ['Green | blue|red', 'Green / blue/red'],
+    ['one\ntwo\r\n\tthree\u2028four\u0085five\0six', 'one two three four five six'],
+    ['50% "off" \\ हाँ 👍', '50% "off" \\ हाँ 👍'],
+    [' \n\t ', ''],
+  ])
+    assert.equal(oneLine(typed), kept);
+
+  const base = { type: 'decision', itemId: 'A1', questionId: 'q', rev: 'abc', other: true };
+  assert.deepEqual(validate({ ...base, text: 'a\n2026-01-01 | Q9 | yes |' }).text, 'a 2026-01-01 / Q9 / yes /');
+  assert.deepEqual(validate({ ...base, optionIds: ['Saw'], text: 'x' }).optionIds, ['Saw']);
+  assert.equal(validate({ ...base, text: ` ${'x'.repeat(MAX_OTHER)} ` }).text.length, MAX_OTHER);
+  // A note keeps its own shape.
+  assert.equal(validate({ ...base, other: undefined, text: 'a\n|b' }).text, 'a\n|b');
+  for (const bad of [
+    base,
+    { ...base, text: ' \n ' },
+    { ...base, text: 'x'.repeat(MAX_OTHER + 1) },
+    { ...base, text: ['x'] },
+    { ...base, text: 'x', other: 'yes' },
+    { ...base, text: 'x', other: false },
+    { ...base, text: 'x', rev: undefined },
+    { ...base, text: 'x', questionId: undefined },
+    { ...base, text: 'x', optionId: 'Red' },
+    { ...base, text: 'x', maybe: true },
+    { type: 'message', text: 'x', other: true },
+    { type: 'approve', itemId: 'A1', action: 'Post it', questionId: 'q', rev: 'abc', text: 'x', other: true },
+  ])
+    assert.throws(() => validate(bad), InputError, JSON.stringify(bad));
+});
+
 test('every id must belong to the question as it is filed now', () => {
   const ok = (e) => assert.equal(refuseAnswer(items, e), undefined, JSON.stringify(e));
   const no = (e) => assert.match(refuseAnswer(items, e) ?? '', /changed this question/, JSON.stringify(e));
@@ -89,6 +123,11 @@ test('every id must belong to the question as it is filed now', () => {
   ok({ ...about('tools'), optionId: 'Saw' });
   ok({ type: 'decision', itemId: 'A1', text: 'Just words' });
   ok({ type: 'decision', ticketKey: 'A1', questionId: 'colour', optionId: 'Blue' }); // an old line, without a stamp
+  for (const id of ['colour', 'gate', 'shed', 'tools']) ok({ ...about(id), other: true, text: 'x' });
+  ok({ ...about('tools'), other: true, optionIds: ['Saw'], text: 'x' });
+  no({ ...about('gate'), other: true, optionIds: ['yes'], text: 'x' });
+  no({ ...about('gate'), other: true, text: 'x', questionId: 'gone' });
+  no({ ...about('gate'), other: true, text: 'x', rev: 'stale' });
   no({ ...about('colour'), optionId: 'Green' }); // forged
   no({ ...about('colour'), optionIds: ['Red'] }); // not a multi question
   no({ ...about('tools'), optionIds: ['Saw', 'Axe'] });
@@ -185,10 +224,16 @@ test('the inbox refuses a stale or forged answer and keeps the good ones', async
   assert.equal(await post({ ...about('shed'), maybe: true }), 201);
   assert.equal(await post({ ...about('tools'), optionIds: ['Saw'] }), 201);
   assert.equal(await post({ type: 'decision', itemId: 'A1', questionId: 'colour', optionId: 'Red' }), 201);
+  const own = { ...about('gate'), other: true, text: 'Only the\nfront | not the back' };
+  assert.equal(await post({ ...own, questionId: 'gone' }), 409);
+  assert.equal(await post({ ...own, text: ' ' }), 400);
+  assert.equal(await post({ ...own, text: 'x'.repeat(501) }), 400);
+  assert.equal(await post(own), 201);
   await channel.ask('A1', { ...entry, draft: 'A new text' });
   assert.equal(await post({ ...about('gate'), optionId: 'yes' }), 409);
   const { answers } = await channel.read();
-  assert.equal(answers.length, 3);
+  assert.equal(answers.length, 4);
+  assert.equal(answers[3].text, 'Only the front / not the back');
   assert.ok(answers.every((a) => a.type === 'decision'));
 });
 

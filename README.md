@@ -17,7 +17,7 @@ The demo shows invented projects and agents on an 18 second loop. It reads and w
 
 ## Host the demo
 
-`npm run build:demo` writes `web/dist-demo`: the demo as plain files, with no server. The story runs in the visitor's page, what they type stays there, and the page can connect nowhere. `vercel.json` holds the build and the headers for Vercel; any static host works.
+`npm run build:demo` writes `web/dist-demo`: the demo as plain files, with no server. The story runs in the visitor's page, what they type stays there, and the page can connect nowhere. `vercel.json` holds the build and the headers for Vercel; any static host works. Pushes and merges do not deploy the hosted demo, because every automatic build uses up the daily Vercel limit: it is deployed by hand on request, with **Deployments → Create Deployment** in Vercel and the branch `main` (**Redeploy** repeats an existing deployment), or by merging a pull request that sets `git.deploymentEnabled` back to `true` for a while.
 
 ## Set it up on your own work
 
@@ -183,7 +183,7 @@ The map shows the tickets that are in progress or in the current sprint; the res
 
 ## Quick decisions
 
-The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and the whole draft, with their own approval button after it, and that approval is refused if the question, action or draft has changed since it was shown. The card on screen stays until it is answered or skipped; if it is reworded or withdrawn meanwhile, the deck says so before moving on.
+The top bar shows how many questions wait in the deck (nothing when none do): one card at a time, the ones that unblock agents first. Number keys choose, S skips, Escape closes. The last choice on every card with options is **Other**: it opens a field for an answer in your own words, up to 500 characters, sent with Enter or Send; Escape closes the field. A skipped card goes to the back and returns the next time the deck opens. A card never approves anything by being answered: a question on an item with an `action` shows the action and the whole draft, with their own approval button after it, and that approval is refused if the question, action or draft has changed since it was shown. The card on screen stays until it is answered or skipped; if it is reworded or withdrawn meanwhile, the deck says so before moving on.
 
 A question filed with `node channel.mjs ask ID` takes two optional fields: `unblocks` (`true` when agent work waits for it) and `kind`:
 
@@ -193,12 +193,43 @@ A question filed with `node channel.mjs ask ID` takes two optional fields: `unbl
 | `yesno`      | built in; `{ "id": "yes", "detail": "…" }` adds a line     | `optionId`: `yes` or `no`             |
 | `yesnomaybe` | the same, with `maybe`                                     | `optionId`, or `maybe: true`          |
 | `multi`      | yours, 2 to 12, ids up to 80 characters, details up to 600 | `optionIds`                           |
+| `docupdate`  | `actions`, see [below](#text-for-a-page-elsewhere)         | `optionId`, except for publishing     |
 
 ```json
 { "questions": [{ "id": "paint", "question": "Paint the gate?", "kind": "yesno", "unblocks": true }] }
 ```
 
+An answer typed under **Other** is `other: true` with the words in `text`, and on a `multi` card also the `optionIds` picked. The server stores the words as one line: line breaks and control characters become spaces and `|` becomes `/`, so a script can copy answers into a file with one `|`-separated line each. It refuses empty words and more than 500 characters.
+
 `maybe` means "tell me more": it is never consent, and the question stays open, out of the deck, until it is filed again with different words. Each answer carries `rev`, the stamp of the wording it answers; the server refuses one that no longer matches.
+
+### Text for a page elsewhere
+
+A `docupdate` question proposes a text for a page such as a wiki. You edit the text on the card and choose what happens to it. Jarvis Work never contacts that page: it records the choice, and the Jarvis session does the writing.
+
+```json
+{
+  "questions": [
+    {
+      "id": "seed-trays",
+      "kind": "docupdate",
+      "question": "Add the seed trays to the garden guide?",
+      "target": { "title": "Garden guide", "url": "https://wiki.example/garden-guide" },
+      "current": "Sow outdoors in April.",
+      "proposed": "Sow in trays in March, then plant out in May.",
+      "note": "The guide does not mention trays yet.",
+      "place": "After \"Sowing\"",
+      "actions": ["publish", "covered", "skip"]
+    }
+  ]
+}
+```
+
+- `question`, `target` and `proposed` are required. `url` is http or https, up to 1000 characters, without a user name or password; `title` is one line, up to 200. `current` (what the page says now, read-only), `proposed` and `note` take up to 4000 characters. `place` is one line, up to 300, and can be edited.
+- `actions` picks the buttons and their order; without it all four show: `publish` (Publish this text), `covered` (Already covered), `keep` (Keep as is) and `skip` (Don't update).
+- Publishing is an approval, so it is the only button that writes an `approve` line. It carries `questionId`, `rev`, `action` (`Publish this text to “Garden guide”`), `target` (the address), `place` unless it is empty, and `text`, exactly as it stood on the card. It allows that text on that page and nothing else.
+- The server refuses it if anything filed for the question has changed since the card was shown, or if the question already has an answer.
+- The other buttons write a `decision` with `optionId`. After any of them the card does not come back, `skip` included: to ask again, file it with a new `id`. "Next card" in the deck is what leaves it for later.
 
 ### Using the deck elsewhere
 
@@ -209,13 +240,15 @@ A question filed with `node channel.mjs ask ID` takes two optional fields: `unbl
 | `cards`       | the open cards: `id`, `kind`, `question`, and optionally `version`, `about`, `context`, `options`, `unblocks`, `rank` |
 | `onAnswer`    | `(card, answer) => Promise<void>`; reject to keep the card and show why                                               |
 | `onClose`     | the deck was closed; stop rendering it                                                                                |
-| `renderExtra` | optional: anything else to show on a card                                                                             |
+| `renderExtra` | optional: `(card, turn) => node`, anything else to show on a card                                                     |
 | `title`       | optional heading, "Quick decisions" by default                                                                        |
 | `maxNote`     | optional longest note, 4000 by default                                                                                |
 
 A card that has just appeared ignores clicks and answer keys for `SETTLE_MS` (600 ms), as do the second click of a double click, a held key and a press that began on the card before; this covers whatever `renderExtra` shows too.
 
-It brings its own layout (`deck.css`) and takes its looks from the host's `modal`, `button`, `options`, `option`, `badge`, `composer__box` and `callout` classes and CSS variables. For `yesno` and `yesnomaybe` cards the host passes the options, with the ids `yes`, `no` and `maybe`.
+It brings its own layout (`deck.css`) and takes its looks from the host's `modal`, `button`, `options`, `option`, `badge`, `composer__box` and `callout` classes and CSS variables. For `yesno` and `yesnomaybe` cards the host passes the options, with the ids `yes`, `no` and `maybe`. The deck adds "Other" itself; its answer is `{ other: true, text }`, with `optionIds` on a `multi` card.
+
+A `custom` card has no answers of its own: `renderExtra` shows them, and calls `turn.submit(() => Promise<void>)` to answer. It runs one at a time (`turn.busy` meanwhile); resolving removes the card, rejecting keeps it and shows why.
 
 ```tsx
 import { Deck, type Card } from './deck';

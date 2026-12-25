@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { buildAnswer, cardKey, deckState, optionForKey, orderCards, progress, type Card } from './logic';
+import {
+  buildAnswer,
+  buildOther,
+  cardKey,
+  deckState,
+  MAX_OTHER,
+  optionForKey,
+  orderCards,
+  otherForKey,
+  progress,
+  type Card,
+} from './logic';
 
 const card = (id: string, patch: Partial<Card> = {}): Card => ({ id, kind: 'choice', question: `${id}?`, ...patch });
 const options = [
@@ -55,6 +66,30 @@ describe('answers', () => {
     expect(buildAnswer(three, ['maybe'], 'why?')).toEqual({ maybe: true, text: 'why?' });
     expect(buildAnswer(three, ['maybe'])).toEqual({ maybe: true });
     expect(buildAnswer(three, ['yes'])).toEqual({ optionId: 'yes' });
+  });
+
+  it('sends own words alone, or with the ticks of a multi card, and never empty or too long', () => {
+    expect(buildOther(card('a', { options }), ['yes'], ' Green ')).toEqual({ other: true, text: 'Green' });
+    const multi = card('a', { kind: 'multi', options });
+    expect(buildOther(multi, ['no', 'yes', 'forged'], 'Green')).toEqual({
+      other: true,
+      optionIds: ['yes', 'no'],
+      text: 'Green',
+    });
+    expect(buildOther(multi, [], 'Green')).toEqual({ other: true, text: 'Green' });
+    expect(buildOther(multi, ['yes'], '  ')).toBeNull();
+    expect(buildOther(card('a'), [], 'x'.repeat(MAX_OTHER))).toBeTruthy();
+    expect(buildOther(card('a'), [], 'x'.repeat(MAX_OTHER + 1))).toBeNull();
+  });
+
+  it('gives Other the number after the last option', () => {
+    expect(['3', '4', '5', 'x'].map((k) => otherForKey(card('a', { options }), k))).toEqual([
+      false,
+      true,
+      false,
+      false,
+    ]);
+    expect(otherForKey(card('a'), '1')).toBe(false);
   });
 
   it('tells wordings apart', () => {

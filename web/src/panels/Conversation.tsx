@@ -57,9 +57,14 @@ function Failure({ entry }: { entry: Entry }) {
   return (
     <span className="note note--failed">
       Failed: {entry.error}
-      <button type="button" className="button" onClick={() => void retry(entry.id)}>
-        Retry
-      </button>
+      {/* A publish carries the words on its card, which may have changed since this was sent. */}
+      {entry.message.target ? (
+        <span>Publish it again from its card.</span>
+      ) : (
+        <button type="button" className="button" onClick={() => void retry(entry.id)}>
+          Retry
+        </button>
+      )}
     </span>
   );
 }

@@ -154,6 +154,20 @@ export function dispatch({ key, message, send, draftKeys = [] }: Dispatch): Prom
   return deliver(id);
 }
 
+/** The same, for a control that has to know whether it worked. */
+export async function dispatchOrThrow({ send, ...rest }: Dispatch): Promise<void> {
+  let failure: unknown;
+  await dispatch({
+    ...rest,
+    send: (message) =>
+      send(message).catch((error: unknown) => {
+        failure = error;
+        throw error;
+      }),
+  });
+  if (failure !== undefined) throw failure;
+}
+
 export function retry(id: string): Promise<void> {
   const entry = state.entries.find((e) => e.id === id);
   return entry?.status === 'failed' ? deliver(id) : Promise.resolve();

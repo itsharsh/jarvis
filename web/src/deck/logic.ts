@@ -1,6 +1,7 @@
 /** Pure rules of the card deck: order, skipping, and what an answer says. No React, no host. */
 
-export type CardKind = 'choice' | 'yesno' | 'yesnomaybe' | 'multi';
+/** A `custom` card is answered through what the host shows on it. */
+export type CardKind = 'choice' | 'yesno' | 'yesnomaybe' | 'multi' | 'custom';
 
 export interface DeckOption {
   id: string;
@@ -32,10 +33,14 @@ export interface DeckAnswer {
   optionId?: string;
   optionIds?: string[];
   maybe?: true;
+  /** `text` is the answer itself, in place of the options or, on a `multi` card, next to those picked. */
+  other?: true;
   text?: string;
 }
 
 export const MAYBE = 'maybe';
+/** The longest answer in own words: MAX_OTHER in entry.mjs. */
+export const MAX_OTHER = 500;
 
 export const cardKey = ({ id, version }: Card): string => JSON.stringify([id, version]);
 
@@ -69,6 +74,22 @@ export function progress(seen: number, left: number, skipped: number): { at: num
 /** The option a number key stands for: 1 is the first. */
 export function optionForKey({ options }: Card, key: string): DeckOption | undefined {
   return /^[1-9]$/.test(key) ? options?.[Number(key) - 1] : undefined;
+}
+
+/** Whether a number key stands for "Other", which comes after the last option. */
+export const otherForKey = ({ options }: Card, key: string): boolean =>
+  /^[1-9]$/.test(key) && Number(key) === (options?.length ?? NaN) + 1;
+
+/** The answer in own words, with what is picked on a `multi` card; null while it is empty or too long. */
+export function buildOther(
+  { kind, options = [] }: Pick<Card, 'kind' | 'options'>,
+  picked: readonly string[],
+  words: string,
+): DeckAnswer | null {
+  const text = words.trim();
+  if (!text || text.length > MAX_OTHER) return null;
+  const ids = kind === 'multi' ? options.map((o) => o.id).filter((id) => picked.includes(id)) : [];
+  return { other: true, ...(ids.length && { optionIds: ids }), text };
 }
 
 /**

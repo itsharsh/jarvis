@@ -18,7 +18,7 @@ interface Props {
 }
 
 /** Grows a box to the height of its text. */
-function useWhole(value: string, whole?: boolean) {
+export function useWhole(value: string, whole?: boolean) {
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
     if (!whole) return undefined;

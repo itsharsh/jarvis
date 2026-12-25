@@ -89,10 +89,20 @@ export interface Question {
   context?: string;
   options?: { id: string; label: string; detail?: string; recommended?: boolean }[];
   kind?: 'yesno' | 'yesnomaybe' | 'multi'; // absent: one of the options, or words
+  doc?: DocUpdate; // a text to publish on a page elsewhere; the options are what can be done with it
   unblocks?: true; // agent work waits for this answer
   rev?: string; // changes whenever the wording does; sent back with the answer
   answer?: { at: string; optionId?: string; optionIds?: string[]; text?: string }; // what the user already sent
   maybe?: { at: string; text?: string }; // the user asked for more; the question stays open
+}
+/** A text proposed for a page elsewhere. This page publishes nothing: it only records the approval. */
+export interface DocUpdate {
+  target: { title: string; url: string }; // http or https
+  current?: string; // what the page says now
+  proposed: string;
+  note?: string;
+  place?: string; // where on the page it goes
+  action: string; // what publishing allows; sent back with the approval
 }
 /** What Jarvis needs from the user about one item or ticket. */
 export interface PreparedItem {
@@ -115,6 +125,7 @@ export interface ClosingDecision {
   optionIds?: string[]; // several were picked
   note?: string;
   at: number;
+  approved?: true; // a text approved for publishing; it can no longer be changed
   result?: string; // set once acted on; it can no longer be changed
 }
 /** One step in settling a session: an item, or one question of an item with several. */
@@ -204,10 +215,13 @@ export interface InboxMessage {
   optionId?: string;
   optionIds?: string[]; // decision only: every option picked, for a `multi` question
   maybe?: true; // decision only: not sure yet, tell me more. Never consent.
+  other?: true; // decision only: `text` is the answer itself, not a note on an option
   rev?: string; // decision or approve: the wording that was on screen
   questionId?: string;
   action?: string; // approve only: the words the user saw
   draftId?: string; // approve only: the draft the user saw
+  target?: string; // approve only: the address of the page to publish `text` on, for a question with `doc`
+  place?: string; // with target: where on that page
   agentId?: string;
   ticketKey?: string;
   sessionId?: string; // review and close only

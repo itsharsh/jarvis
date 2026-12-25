@@ -38,9 +38,11 @@ export function chosen({ decision, options }: ClosingItem): string {
       ? 'Move to a ticket or the Action board'
       : decision.choice === DROP
         ? 'Drop it'
-        : (decision.optionIds ?? [decision.optionId ?? ''])
-            .map((id) => options?.find((o) => o.id === id)?.label ?? id)
-            .join(', ');
+        : decision.approved
+          ? 'Publish this text'
+          : (decision.optionIds ?? [decision.optionId ?? ''])
+              .map((id) => options?.find((o) => o.id === id)?.label ?? id)
+              .join(', ');
   return [label, decision.note].filter(Boolean).join(' · ');
 }
 
@@ -82,11 +84,11 @@ function Decide({ item, send, mic, onSaved }: ItemProps) {
   const entry = useLatest(sendKey);
   const { options = [], decision } = item;
 
-  if (decision?.result)
+  if (decision?.result || decision?.approved)
     return (
       <div className="section">
         <p className="text">You decided: {chosen(item)}</p>
-        <p className="callout">Already done: {decision.result}</p>
+        {decision.result && <p className="callout">Already done: {decision.result}</p>}
       </div>
     );
 
@@ -266,7 +268,7 @@ function Summary({ session, send, heading, onChange }: SummaryProps) {
             <span>{i.title}</span>
             {partsOf(i, items).length > 1 && <span className="small text">{i.question}</span>}
             <span className="dim small text">{chosen(i)}</span>
-            {!i.decision?.result && (
+            {!i.decision?.result && !i.decision?.approved && (
               <button
                 type="button"
                 className="button"
