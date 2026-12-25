@@ -12,6 +12,7 @@
   "scripts": {
     "start": "node server.mjs",
     "voice:model": "node voice-model.mjs",
+    "voice:natural": "node voice-natural.mjs",
     "demo": "npm run build && node server.mjs --demo",
     "dev": "node --watch server.mjs --dev",
     "build": "vite build --config web/vite.config.mjs",
@@ -26,8 +27,12 @@
   "dependencies": {
     "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.1",
+    "@huggingface/transformers": "3.8.1",
     "@react-three/fiber": "9.8.2",
+    "@ricky0123/vad-web": "0.0.31",
+    "kokoro-js": "1.2.1",
     "motion": "15.0.3",
+    "onnxruntime-web": "1.31.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "three": "0.182.0"

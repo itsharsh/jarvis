@@ -48,10 +48,19 @@ test('the static demo carries the story and the labels, and no way to a server',
     assert.equal(js.split(want).length, 2, `once in the demo: ${want}`);
   for (const file of ['og.png', 'icon.svg', 'favicon.ico']) assert.ok(files.includes(file), `missing: ${file}`);
   assert.ok(!files.includes('mic-worklet.js'));
+  assert.deepEqual(
+    files.filter((f) => /\.(wasm|onnx)$|detector|natural|kokoro/i.test(f)),
+    [],
+  ); // the voice libraries stay out
 });
 
 test('the normal build has the credit and none of the demo', async () => {
-  const { js } = await built(normal, 'normal');
+  const { js, files, html } = await built(normal, 'normal');
+  // The voice detector is there, but nothing asks for it before a conversation starts.
+  assert.ok(files.some((f) => /silero.*\.onnx$/.test(f)) && files.some((f) => f.endsWith('.wasm')));
+  const first = html.match(/src="\/(assets\/[^"]+)"/)[1];
+  assert.ok(!html.includes('detector'));
+  assert.ok(!fs.readFileSync(path.join(tmp, 'normal', first), 'utf8').includes('wasmPaths'));
   assert.ok(js.includes('Developed by') && js.includes('/events'));
   for (const never of ['Tide Clock', 'Demo, made-up projects', 'build yours', '/treasure/'])
     assert.ok(!js.includes(never), never);
